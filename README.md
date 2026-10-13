@@ -26,7 +26,7 @@ y genera el icono.
 | --- | --- |
 | Arranque normal (pide UAC) | `npm start` o doble clic en `Iniciar-AdminTerm.bat` |
 | Sin pedir administrador | `npm run start:normal` |
-| Comprobar que todo funciona | `npm run selftest` (48 comprobaciones, sin abrir ventana) |
+| Comprobar que todo funciona | `npm run selftest` (49 comprobaciones, sin abrir ventana) |
 | Acceso directo en Escritorio + Inicio | `powershell -ExecutionPolicy Bypass -File Crear-acceso-directo.ps1` |
 | Generar un `.exe` distribuible | `npm run build` (portable) o `npm run dist` (instalador) |
 
