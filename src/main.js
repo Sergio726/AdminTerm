@@ -745,56 +745,62 @@ const SELFTEST_SCRIPT = String.raw`
   // --- fuentes monoespaciadas detectadas en el sistema ---
   add('fuentes detectadas', app.fonts.length > 0, app.fonts.join(', ') || 'ninguna');
 
-  // --- paneles divididos ---
-  const split = await app.splitActive('row');
-  const splitOk = !!split && app.activeTab.panes.length === 2 && app.activeTab.direction === 'row';
-  add('dividir panel', splitOk,
-    splitOk ? '2 paneles en fila' : 'no se dividio: ' + (app.lastPaneError || 'motivo desconocido'));
-
-  if (splitOk) {
-    const second = app.activePane;
-    app.movePaneFocus('arrowleft');
-    const moved = app.activePane !== second;
-    app.movePaneFocus('arrowright');
-    add('foco entre paneles', moved && app.activePane === second, 'Alt+flechas cambia de panel');
-
-    const dividers = app.activeTab.view.querySelectorAll('.pane-divider').length;
-    add('divisor visible', dividers === 1, dividers + ' divisor(es) entre 2 paneles');
-
-    // Los dos paneles deben tener PTY propio y ancho parecido.
-    const ids = new Set(app.activeTab.panes.map((p) => p.id));
-    const widths = app.activeTab.panes.map((p) => p.el.getBoundingClientRect().width);
-    const balanced = Math.abs(widths[0] - widths[1]) < Math.max(widths[0], widths[1]) * 0.2;
-    add('paneles independientes', ids.size === 2 && balanced,
-      'PTYs distintos, anchos ' + widths.map((w) => Math.round(w)).join('/'));
-
-    // Los paneles deben llenar el alto disponible, y el terminal el panel.
+  // --- el terminal llena la pestana ---
+  {
     const viewH = app.activeTab.view.getBoundingClientRect().height;
-    const paneH = app.activeTab.panes.map((p) => p.el.getBoundingClientRect().height);
-    // Un choque de clases CSS ya rompio esto una vez: si vuelve a fallar,
-    // el detalle trae los estilos calculados para no tener que adivinar.
-    const fullHeight = paneH.every((h) => h > viewH * 0.95);
-    let detail = 'vista=' + Math.round(viewH) + ' paneles=' + paneH.map((h) => Math.round(h)).join('/');
-    if (!fullHeight) {
-      const cs = getComputedStyle(app.activeTab.view);
-      const ps = getComputedStyle(app.activeTab.panes[0].el);
-      detail += ' [view: ' + cs.display + '/' + cs.flexDirection + '/align-items:' + cs.alignItems +
-        ' | pane: align-self:' + ps.alignSelf + ' height:' + ps.height + ' flex:' + ps.flex + ']';
-    }
-    add('paneles a toda altura', fullHeight, detail);
-
-    const screenH = app.activeTab.panes.map((p) => {
-      const s = p.el.querySelector('.xterm-screen');
-      return s ? s.getBoundingClientRect().height : 0;
-    });
-    add('terminal llena el panel', screenH.every((h, i) => h > paneH[i] * 0.9),
-      'terminal=' + screenH.map((h) => Math.round(h)).join('/') + ' filas=' +
-      app.activeTab.panes.map((p) => p.term.rows).join('/'));
-
-    app.destroyPane(app.activePane);
-    await sleep(250);
-    add('cerrar panel', app.activeTab.panes.length === 1, 'queda 1 panel');
+    const paneH = app.activePane.el.getBoundingClientRect().height;
+    const screen = app.activePane.el.querySelector('.xterm-screen');
+    const screenH = screen ? screen.getBoundingClientRect().height : 0;
+    add('terminal a toda altura', paneH > viewH * 0.95 && screenH > paneH * 0.9,
+      'vista=' + Math.round(viewH) + ' panel=' + Math.round(paneH) + ' terminal=' + Math.round(screenH) +
+      ' filas=' + app.activePane.term.rows);
   }
+
+  // --- barra con muchas pestanas: encogen antes de desbordar ---
+  const manyBefore = app.tabs.length;
+  const opened = [];
+  for (let i = 0; i < 8; i++) {
+    const t = await app.newTab();
+    if (t) opened.push(t);
+  }
+  await sleep(300);
+  add('abrir 8 pestanas', opened.length === 8 && app.tabs.length === manyBefore + 8,
+    'total=' + app.tabs.length);
+
+  const strip = document.getElementById('tabs');
+  const tabEls = Array.from(strip.querySelectorAll('.tab'));
+  const widths = tabEls.map((el) => Math.round(el.getBoundingClientRect().width));
+  const narrowest = Math.min(...widths);
+  const widest = Math.max(...widths);
+  const overflow = strip.scrollWidth > strip.clientWidth + 1;
+  // Con 9 pestanas en una ventana normal tienen que caber todas, encogidas
+  // y con ancho parecido; las flechas solo salen si de verdad desbordan.
+  add('pestanas encogen para caber', widths.length === app.tabs.length && narrowest >= 60 && widest - narrowest <= 2,
+    widths.length + ' pestanas, anchos ' + narrowest + '-' + widest + 'px' + (overflow ? ', desbordan' : ', caben'));
+  const arrowsHidden = document.getElementById('tabs-prev').hidden && document.getElementById('tabs-next').hidden;
+  add('flechas de desplazamiento', arrowsHidden === !overflow,
+    overflow ? 'desborda y hay flechas' : 'cabe todo y no hay flechas');
+
+  // Numeracion: 1..9 visibles, la decima ya sin numero.
+  const indexes = tabEls.map((el) => el.querySelector('.tab-index').textContent);
+  add('numeros de pestana', indexes.slice(0, 9).join('') === '123456789' && (indexes[9] || '') === '',
+    'indices: ' + indexes.map((s) => s || '·').join(' '));
+
+  // Ctrl+Tab recorre en circulo y Ctrl+N salta a la N.
+  app.activateTab(app.tabs[app.tabs.length - 1]);
+  app.cycleTab(1);
+  const wrapped = app.activeTab === app.tabs[0];
+  app.activateTab(app.tabs[2]);
+  add('cambiar de pestana', wrapped && app.activeTab === app.tabs[2], 'Ctrl+Tab da la vuelta, Ctrl+3 va a la tercera');
+
+  // Ya no hay division de pantalla: ni botones ni atajos Alt.
+  add('sin division de pantalla',
+    !document.getElementById('btn-split-right') && !document.getElementById('btn-split-down') && !app.splitActive,
+    'botones y funcion de dividir eliminados');
+
+  for (const t of opened) app.destroyTab(t);
+  await sleep(300);
+  add('cerrar pestanas', app.tabs.length === manyBefore, 'quedan ' + app.tabs.length);
 
   // --- instantanea de sesion (lo que se reabrira al arrancar) ---
   const snap = app.layoutSnapshot();
@@ -802,19 +808,21 @@ const SELFTEST_SCRIPT = String.raw`
     Array.isArray(snap.tabs) && snap.tabs.length === app.tabs.length && !!snap.tabs[0].panes[0].shellKey,
     snap.tabs.length + ' pestana(s), shell=' + snap.tabs[0].panes[0].shellKey);
 
-  // --- reapertura: reconstruir una disposicion guardada ---
+  // --- reapertura: una sesion guardada con paneles divididos (version
+  // anterior) se reabre con un solo terminal por pestana, sin romperse ---
   const before = app.tabs.length;
   await app.restoreSession({
     activeIndex: 0,
-    tabs: [{ direction: 'column', panes: [{ shellKey: 'powershell', flex: 2 }, { shellKey: 'powershell', flex: 1 }] }],
+    tabs: [
+      { direction: 'column', panes: [{ shellKey: 'powershell', flex: 2 }, { shellKey: 'powershell', flex: 1 }] },
+      { panes: [{ shellKey: 'powershell' }] },
+    ],
   });
-  const rebuilt = app.tabs[app.tabs.length - 1];
-  const restoreOk =
-    app.tabs.length === before + 1 && rebuilt.panes.length === 2 &&
-    rebuilt.direction === 'column' && rebuilt.panes[0].flex === 2;
+  const rebuilt = app.tabs.slice(before);
+  const restoreOk = rebuilt.length === 2 && rebuilt.every((t) => t.panes.length === 1);
   add('reabrir sesion', restoreOk,
-    restoreOk ? '2 paneles en columna con proporcion 2:1' : 'no se reconstruyo la disposicion');
-  app.destroyTab(rebuilt);
+    restoreOk ? '2 pestanas, un terminal cada una' : 'no se reconstruyo la disposicion');
+  for (const t of rebuilt) app.destroyTab(t);
   await sleep(200);
 
   // --- audio de prueba del microfono: debe ser un WAV valido ---
@@ -1089,13 +1097,16 @@ const SELFTEST_SCRIPT = String.raw`
   add('la barra de pestanas no se recrea', domBefore === domAfter && /trabajando 5/.test(titleShown || ''),
     domBefore === domAfter ? 'mismo elemento tras 6 cambios de titulo, muestra "' + titleShown + '"' : 'el elemento se recreo');
 
-  // --- la barra de pestanas se desplaza cuando no caben ---
+  // --- la barra de pestanas se desplaza cuando ya no caben ni encogidas ---
   // Regresion real: con mas de 4 pestanas la quinta quedaba fuera de la barra
-  // y no habia forma de llegar a ella salvo Ctrl+Tab.
+  // y no habia forma de llegar a ella salvo Ctrl+Tab. Ahora las pestanas
+  // encogen hasta 60px antes de desbordar, asi que se abren las que haga
+  // falta para pasar de ese limite en el ancho que tenga la barra.
   const tabsEl = document.getElementById('tabs');
   const savedTitles = app.tabs.map((t) => t.panes[0].title);
   const extraTabs = [];
-  for (let i = 0; i < 3; i++) {
+  const needed = Math.min(24, Math.ceil(tabsEl.clientWidth / 60) + 2 - app.tabs.length);
+  for (let i = 0; i < needed; i++) {
     const t = await app.newTab();
     if (t) extraTabs.push(t);
   }
@@ -1194,7 +1205,7 @@ async function maybeScreenshot(win) {
   win.show();
   await wait(700);
 
-  // Algo de salida real, y con la pestana dividida, para que la captura
+  // Algo de salida real y varias pestanas abiertas, para que la captura
   // muestre la app como se usa de verdad.
   const [first] = [...sessions.values()];
   if (first) {
@@ -1205,7 +1216,19 @@ async function maybeScreenshot(win) {
   }
 
   // El valor devuelto viaja por IPC: hay que resolver a algo clonable.
-  await win.webContents.executeJavaScript("window.__adminTerm.splitActive('row').then(() => true)");
+  await win.webContents.executeJavaScript(String.raw`
+    (async () => {
+      const app = window.__adminTerm;
+      const titles = ['claude', 'codex', 'git', 'npm run dev', 'logs', 'ssh prod'];
+      for (const t of titles) {
+        const tab = await app.newTab();
+        if (tab) tab.panes[0].title = t;
+      }
+      app.activateTab(app.tabs[0]);
+      app.renderTabs();
+      return true;
+    })()
+  `);
   await wait(1500);
   const second = [...sessions.values()].pop();
   if (second && second !== first) {

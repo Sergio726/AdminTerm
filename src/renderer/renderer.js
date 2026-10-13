@@ -199,6 +199,12 @@ function createTabElement(tab) {
   const el = document.createElement('div');
   el.setAttribute('role', 'tab');
 
+  // Numero de la pestana: con muchas abiertas es la referencia para Ctrl+1..9
+  // y para ubicarse de un vistazo cuando los titulos se parecen.
+  const index = document.createElement('span');
+  index.className = 'tab-index';
+  el.appendChild(index);
+
   const dot = document.createElement('span');
   dot.className = 'tab-dot';
   dot.textContent = '●';
@@ -227,26 +233,31 @@ function createTabElement(tab) {
 
   tab.el = el;
   tab.dotEl = dot;
+  tab.indexEl = index;
   tab.titleEl = title;
   return el;
 }
 
 /** Refresca la barra sin recrearla: solo cambia lo que de verdad cambio. */
 function renderTabs() {
-  for (const tab of tabs) {
+  tabs.forEach((tab, i) => {
     if (!tab.el) createTabElement(tab);
     const className = 'tab' + (tab === activeTab ? ' active' : '') + (tab.dead ? ' dead' : '') +
       (tab.waiting ? ' waiting' : '');
     if (tab.el.className !== className) tab.el.className = className;
     if (tab.dotEl.hidden === tab.waiting) tab.dotEl.hidden = !tab.waiting;
 
-    const label = tab.panes.length > 1 ? `${tab.title} (${tab.panes.length})` : tab.title;
+    // Solo las nueve primeras tienen atajo; a partir de ahi el numero sobra.
+    const num = i < 9 ? String(i + 1) : '';
+    if (tab.indexEl.textContent !== num) tab.indexEl.textContent = num;
+
+    const label = tab.title;
     if (tab.titleEl.textContent !== label) tab.titleEl.textContent = label;
 
-    // Al pasar el raton se ve en que carpeta trabaja la pestana.
-    const tip = tab.cwd || '';
+    // Al pasar el raton se ve en que carpeta trabaja la pestana y su atajo.
+    const tip = (tab.cwd || tab.title) + (i < 9 ? `  (Ctrl+${i + 1})` : '');
     if (tab.el.title !== tip) tab.el.title = tip;
-  }
+  });
 
   for (const el of [...els.tabs.children]) {
     if (!tabs.some((tab) => tab.el === el)) el.remove();
@@ -328,7 +339,7 @@ function openTabMenu(anchor) {
 
     const title = document.createElement('span');
     title.className = 'tab-menu-title';
-    title.textContent = tab.panes.length > 1 ? `${tab.title} (${tab.panes.length} paneles)` : tab.title;
+    title.textContent = tab.title;
 
     const where = document.createElement('span');
     where.className = 'tab-menu-path';
@@ -379,10 +390,8 @@ function updateStatus() {
   const shellKey = pane ? pane.shellKey : settings.shell;
   const shellLabel = (info.shells.find((s) => s.key === shellKey) || {}).label || '';
   const size = pane ? `  ·  ${pane.term.cols}x${pane.term.rows}` : '';
-  const panes = activeTab && activeTab.panes.length > 1
-    ? `  ·  panel ${activeTab.panes.indexOf(pane) + 1}/${activeTab.panes.length}`
-    : '';
-  els.statusShell.textContent = shellLabel + size + panes;
+  const count = tabs.length > 1 ? `  ·  pestana ${tabs.indexOf(activeTab) + 1}/${tabs.length}` : '';
+  els.statusShell.textContent = shellLabel + size + count;
   els.fontLabel.textContent = String(settings.fontSize);
   els.statusVersions.textContent = `AdminTerm ${info.version}  ·  Electron ${info.electron}`;
 }
@@ -403,90 +412,27 @@ function fitTab(tab) {
   updateStatus();
 }
 
-// --- disposicion de paneles -------------------------------------------------
+// --- disposicion ------------------------------------------------------------
 
-/** Reconstruye la fila/columna de paneles intercalando los divisores. */
+/** Coloca el terminal de la pestana ocupando toda la vista. */
 function layoutTab(tab) {
   tab.view.textContent = '';
-  tab.view.className = `tab-view dir-${tab.direction}` +
-    (tab === activeTab ? ' active' : '') +
-    (tab.panes.length > 1 ? ' split' : '');
-
-  tab.panes.forEach((pane, i) => {
-    if (i > 0) tab.view.appendChild(createDivider(tab, i - 1));
-    pane.el.style.flexGrow = String(pane.flex);
-    tab.view.appendChild(pane.el);
-  });
-  updatePaneFocusRing(tab);
-}
-
-function createDivider(tab, index) {
-  const divider = document.createElement('div');
-  divider.className = 'pane-divider';
-  divider.addEventListener('mousedown', (e) => startDividerDrag(tab, index, divider, e));
-  return divider;
-}
-
-function startDividerDrag(tab, index, divider, event) {
-  event.preventDefault();
-  const horizontal = tab.direction === 'row';
-  const a = tab.panes[index];
-  const b = tab.panes[index + 1];
-  if (!a || !b) return;
-
-  const rect = tab.view.getBoundingClientRect();
-  const size = horizontal ? rect.width : rect.height;
-  const total = tab.panes.reduce((sum, p) => sum + p.flex, 0);
-  const start = horizontal ? event.clientX : event.clientY;
-  const aStart = a.flex;
-  const bStart = b.flex;
-  const min = total * 0.12;
-
-  divider.classList.add('dragging');
-  document.body.classList.add('resizing-panes');
-
-  const onMove = (e) => {
-    const deltaPx = (horizontal ? e.clientX : e.clientY) - start;
-    const delta = (deltaPx / size) * total;
-    let na = aStart + delta;
-    let nb = bStart - delta;
-    if (na < min) { nb -= min - na; na = min; }
-    if (nb < min) { na -= min - nb; nb = min; }
-    a.flex = na;
-    b.flex = nb;
-    a.el.style.flexGrow = String(na);
-    b.el.style.flexGrow = String(nb);
-  };
-
-  const onUp = () => {
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-    divider.classList.remove('dragging');
-    document.body.classList.remove('resizing-panes');
-    scheduleSessionSave();
-  };
-
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
-}
-
-function updatePaneFocusRing(tab) {
-  for (const pane of tab.panes) {
-    pane.el.classList.toggle('focused', pane === tab.activePane);
-  }
+  tab.view.className = 'tab-view' + (tab === activeTab ? ' active' : '');
+  for (const pane of tab.panes) tab.view.appendChild(pane.el);
 }
 
 // --- creacion y destruccion -------------------------------------------------
 
 function createTab() {
   const view = document.createElement('div');
-  view.className = 'tab-view dir-row';
+  view.className = 'tab-view';
   els.terminals.appendChild(view);
 
   return {
     view,
+    // Una pestana es un unico terminal. Se conserva la lista por si algun dia
+    // vuelve a haber mas de uno, pero la interfaz ya no divide la pantalla.
     panes: [],
-    direction: 'row',
     activePane: null,
     // Atajos para hablar de la pestana como si fuese su panel activo.
     get term() { return this.activePane ? this.activePane.term : null; },
@@ -548,7 +494,7 @@ async function createPane(tab, shellKey, cwd) {
 
   const pane = {
     id: res.id, term, fit, search, el, tab,
-    shellKey: res.shellKey, title: res.label, dead: false, flex: 1,
+    shellKey: res.shellKey, title: res.label, dead: false,
     // Carpeta en la que arranco y en la que esta ahora (la anuncia la shell).
     startCwd: normalizeCwd(res.cwd), cwd: normalizeCwd(res.cwd), cwdFromShell: false,
     // Un panel "intacto" (sin teclear ni moverse) se puede sustituir sin perder nada.
@@ -634,62 +580,10 @@ async function newTab(shellKey, cwd) {
   return tab;
 }
 
-/** Divide el panel activo. `direction`: 'row' = derecha, 'column' = abajo. */
-async function splitActive(direction) {
-  if (!activeTab) return null;
-
-  if (activeTab.panes.length > 1 && activeTab.direction !== direction) {
-    toast(
-      `Esta pestana ya esta dividida en ${activeTab.direction === 'row' ? 'columnas' : 'filas'}. ` +
-        'Los paneles anidados no estan soportados: usa una pestana nueva.',
-      'error'
-    );
-    return null;
-  }
-  if (activeTab.panes.length >= 4) {
-    toast('Maximo 4 paneles por pestana.', 'error');
-    return null;
-  }
-
-  activeTab.direction = direction;
-  // El panel nuevo arranca en la carpeta del que se divide: es lo que se espera.
-  const pane = await createPane(activeTab, settings.shell, activeTab.cwd);
-  if (!pane) return null;
-
-  activeTab.activePane = pane;
-  layoutTab(activeTab);
-  requestAnimationFrame(() => {
-    fitTab(activeTab);
-    pane.term.focus();
-  });
-  renderTabs();
-  scheduleSessionSave();
-  return pane;
-}
-
 function focusPane(pane) {
   if (!pane || pane.tab.activePane === pane) return;
   pane.tab.activePane = pane;
-  updatePaneFocusRing(pane.tab);
   updateStatus();
-}
-
-/** Mueve el foco al panel contiguo en la direccion dada. */
-function movePaneFocus(key) {
-  if (!activeTab || activeTab.panes.length < 2) return;
-  const forward =
-    (activeTab.direction === 'row' && key === 'arrowright') ||
-    (activeTab.direction === 'column' && key === 'arrowdown');
-  const backward =
-    (activeTab.direction === 'row' && key === 'arrowleft') ||
-    (activeTab.direction === 'column' && key === 'arrowup');
-  if (!forward && !backward) return;
-
-  const i = activeTab.panes.indexOf(activeTab.activePane);
-  const next = activeTab.panes[i + (forward ? 1 : -1)];
-  if (!next) return;
-  focusPane(next);
-  next.term.focus();
 }
 
 function activateTab(tab) {
@@ -707,13 +601,9 @@ function activateTab(tab) {
   });
 }
 
-/** Cierra el panel activo; si es el ultimo, cierra la pestana. */
-function closeActivePane() {
-  const pane = activePane();
-  if (!pane) return;
-  if (activeTab.panes.length === 1) return closeTab(activeTab);
-  if (!confirmClose(pane, () => destroyPane(pane))) return;
-  destroyPane(pane);
+/** Cierra la pestana activa (Ctrl+Shift+W). */
+function closeActiveTab() {
+  if (activeTab) closeTab(activeTab);
 }
 
 function confirmClose(target, run) {
@@ -726,27 +616,6 @@ function confirmClose(target, run) {
     run,
   });
   return false;
-}
-
-function destroyPane(pane) {
-  const tab = pane.tab;
-  api.ptyKill(pane.id);
-  if (pane.observer) pane.observer.disconnect();
-  pane.term.dispose();
-  pane.el.remove();
-
-  const i = tab.panes.indexOf(pane);
-  tab.panes.splice(i, 1);
-  if (tab.activePane === pane) tab.activePane = tab.panes[Math.min(i, tab.panes.length - 1)] || null;
-  for (const p of tab.panes) p.flex = 1;
-
-  layoutTab(tab);
-  renderTabs();
-  requestAnimationFrame(() => {
-    fitTab(tab);
-    if (tab.activePane) tab.activePane.term.focus();
-  });
-  scheduleSessionSave();
 }
 
 function closeTab(tab) {
@@ -887,10 +756,8 @@ function layoutSnapshot() {
   return {
     activeIndex: Math.max(0, tabs.indexOf(activeTab)),
     tabs: tabs.map((tab) => ({
-      direction: tab.direction,
       panes: tab.panes.map((p) => ({
         shellKey: p.shellKey,
-        flex: Number(p.flex.toFixed(3)),
         cwd: p.cwd || '',
       })),
     })),
@@ -910,15 +777,16 @@ async function restoreSession(saved) {
   let restored = 0;
   for (const spec of saved.tabs) {
     const tab = createTab();
-    tab.direction = spec.direction === 'column' ? 'column' : 'row';
     tabs.push(tab);
 
-    for (const paneSpec of spec.panes) {
+    // Las sesiones guardadas por versiones con paneles divididos traen varios
+    // por pestana: se reabre solo el primero, el resto ya no tiene sitio.
+    const paneSpecs = Array.isArray(spec.panes) ? spec.panes.slice(0, 1) : [];
+    for (const paneSpec of paneSpecs) {
       const known = info.shells.some((s) => s.key === paneSpec.shellKey);
       const cwd = typeof paneSpec.cwd === 'string' ? paneSpec.cwd : '';
       const pane = await createPane(tab, known ? paneSpec.shellKey : settings.shell, cwd);
       if (!pane) continue;
-      pane.flex = Number(paneSpec.flex) > 0 ? Number(paneSpec.flex) : 1;
       // Una pestana reabierta es trabajo del usuario: no se sustituye sola.
       pane.touched = true;
     }
@@ -1523,13 +1391,6 @@ function isAppShortcut(e) {
   // Ayuda: F1 a secas, como en el resto de Windows.
   if (k === 'f1' && !e.ctrlKey && !e.altKey && !e.shiftKey) return true;
 
-  // Division de paneles y movimiento del foco: familia Alt.
-  if (e.altKey && !e.ctrlKey) {
-    if (e.shiftKey && ['+', '-', '=', '_'].includes(k)) return true;
-    if (!e.shiftKey && ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) return true;
-    return false;
-  }
-
   if (!e.ctrlKey || e.altKey) return false;
   if (e.shiftKey && ['t', 'w', 'c', 'v', 'f', 'm', 'o', 'h', 'r', 'tab'].includes(k)) return true;
   // Ctrl+V lo atiende AdminTerm. Si se dejara pasar, xterm mandaria ademas
@@ -1567,20 +1428,10 @@ document.addEventListener('keydown', (e) => {
   if (k === 'x') return void cutSelection(activePane(), true);
   if (k === 'delete') return void cutSelection(activePane(), false);
 
-  if (e.altKey) {
-    if (e.shiftKey) {
-      if (k === '+' || k === '=') splitActive('row');
-      if (k === '-' || k === '_') splitActive('column');
-    } else {
-      movePaneFocus(k);
-    }
-    return;
-  }
-
   if (e.shiftKey) {
     switch (k) {
       case 't': newTab(); return;
-      case 'w': closeActivePane(); return;
+      case 'w': closeActiveTab(); return;
       case 'c': {
         const pane = activePane();
         if (pane && pane.term.hasSelection()) {
@@ -2005,6 +1856,10 @@ function bindToolbar() {
     { passive: false }
   );
   new ResizeObserver(updateTabsOverflow).observe(els.tabs);
+  // Doble clic en el hueco libre de la barra: pestana nueva, como en el navegador.
+  els.tabsStrip.addEventListener('dblclick', (e) => {
+    if (e.target === els.tabs || e.target === els.tabsStrip) newTab();
+  });
 
   $('btn-recent').addEventListener('click', toggleRecent);
   $('recent-close').addEventListener('click', closeRecent);
@@ -2015,8 +1870,6 @@ function bindToolbar() {
     patchSettings({ showRecentOnStart: e.target.checked })
   );
 
-  $('btn-split-right').addEventListener('click', () => splitActive('row'));
-  $('btn-split-down').addEventListener('click', () => splitActive('column'));
   $('btn-files').addEventListener('click', pickFiles);
   $('btn-help').addEventListener('click', toggleHelp);
   $('help-close').addEventListener('click', closeHelp);
@@ -2099,11 +1952,9 @@ window.__adminTerm = {
   tabs,
   newTab,
   activateTab,
-  splitActive,
   destroyTab,
-  destroyPane,
-  closeActivePane,
-  movePaneFocus,
+  closeActiveTab,
+  cycleTab,
   patchSettings,
   insertPaths,
   openSettings,

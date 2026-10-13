@@ -52,7 +52,7 @@ configurables; detecta qué fuentes monoespaciadas tienes realmente instaladas
 opción para forzar contraste mínimo AA sobre los colores ANSI que emitan las CLI.
 
 **Micrófono.** El botón 🎤 graba localmente y envía el audio al endpoint de
-transcripción que configures en Ajustes; el texto se escribe en el panel activo
+transcripción que configures en Ajustes; el texto se escribe en la pestaña activa
 (opcionalmente con Enter automático). Funciona con cualquier endpoint compatible
 con la API de OpenAI:
 
@@ -93,12 +93,6 @@ rutas absolutas entrecomilladas en el prompt — que es justo lo que Claude Code
 Codex necesitan para leerlos. También puedes arrastrar y soltar archivos sobre la
 ventana.
 
-**Paneles divididos.** Divide una pestaña a la derecha o abajo (hasta 4 paneles),
-arrastra el divisor para repartir el espacio y muévete entre paneles con
-`Alt`+flechas. Cada panel es una shell independiente: Claude en uno, el repo en
-el otro. Los paneles anidados (dividir un panel ya dividido en el otro eje) no
-están soportados; para eso, abre otra pestaña.
-
 **Avisa cuando un agente te espera.** Si Claude Code, Codex u otra CLI se queda
 pidiendo confirmación en una pestaña que no estás mirando, esa pestaña se tiñe y
 parpadea hasta que la abres. Se reconoce por lo que hay en pantalla (`1. Yes`,
@@ -106,12 +100,12 @@ parpadea hasta que la abres. Se reconoce por lo que hay en pantalla (`1. Yes`,
 funciona con cualquier CLI sin integrarse con ninguna. Se desactiva en Ajustes →
 Terminal.
 
-**Ayuda a mano.** `F1` abre una hoja con todos los atajos y, según la shell del
-panel activo, los comandos que listan lo que puedes ejecutar (`Get-Command`,
+**Ayuda a mano.** `F1` abre una hoja con todos los atajos y, según la shell de
+la pestaña activa, los comandos que listan lo que puedes ejecutar (`Get-Command`,
 `help`, `compgen -c`...). Al pulsar uno se escribe en el terminal sin ejecutarlo.
 
-**Reabre donde lo dejaste.** Al cerrar guarda qué pestañas y paneles tenías, con
-sus proporciones y en qué carpeta estaba cada uno, y los reconstruye al abrir.
+**Reabre donde lo dejaste.** Al cerrar guarda qué pestañas tenías y en qué
+carpeta estaba cada una, y las reconstruye al abrir.
 También recuerda el tamaño y la posición de la ventana.
 
 **Proyectos recientes.** Cada shell (PowerShell, cmd y Git Bash) anuncia en qué
@@ -122,15 +116,19 @@ lista está siempre en el botón 🕘 o con `Ctrl+Shift+R`; se puede quitar del
 arranque en Ajustes → Sesión. Tu carpeta de usuario, la raíz de una unidad y
 Windows no cuentan como proyecto.
 
-**Muchas pestañas.** Si no caben en la barra, esta se desplaza (rueda o flechas)
-y la pestaña activa siempre queda a la vista. Con clic derecho en `+` sale la
-lista completa de pestañas abiertas, con su carpeta, para saltar a cualquiera.
+**Muchas pestañas.** La barra está pensada para trabajar con diez o más abiertas:
+las pestañas se estrechan para caber, como en un navegador, y solo cuando ya no
+pueden encoger más la barra se desplaza (rueda o flechas) con la activa siempre a
+la vista. Cada pestaña lleva su número (`Ctrl+1..9` salta a ella), el título va en
+la misma letra monoespaciada del terminal y la activa se funde con él. Doble clic
+en el hueco de la barra abre una nueva; clic central la cierra. Con clic derecho
+en `+` sale la lista completa de pestañas abiertas, con su carpeta.
 
 **Atajo global.** Opcional, para traer AdminTerm al frente desde cualquier sitio
 (por defecto `Control+Alt+T`, configurable).
 
-**Pestañas**, búsqueda en el scrollback, zoom con `Ctrl`+rueda y ajustes que se
-aplican en vivo a todos los paneles abiertos.
+Búsqueda en el scrollback, zoom con `Ctrl`+rueda y ajustes que se aplican en
+vivo a todas las pestañas abiertas.
 
 ---
 
@@ -140,9 +138,7 @@ aplican en vivo a todos los paneles abiertos.
 | --- | --- |
 | `F1` | Ayuda: atajos y comandos de la shell (también `Ctrl+Shift+H`) |
 | `Ctrl+Shift+T` | Nueva pestaña |
-| `Alt+Shift++` / `Alt+Shift+-` | Dividir a la derecha / abajo |
-| `Alt`+flechas | Moverse entre paneles |
-| `Ctrl+Shift+W` | Cerrar el panel activo (o la pestaña si es el último) |
+| `Ctrl+Shift+W` | Cerrar la pestaña activa |
 | `Ctrl+Tab` / `Ctrl+1..9` | Cambiar de pestaña |
 | Clic derecho en `+` | Lista de todas las pestañas abiertas |
 | `Ctrl+Shift+R` | Proyectos recientes |

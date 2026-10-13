@@ -12,6 +12,9 @@
   --danger: #ff6b6b;
   --ok: #39ff14;
   --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  /* La barra de pestanas va en monoespaciada: es la misma letra del terminal
+     y con muchas pestanas abiertas los titulos se leen de un vistazo. */
+  --tab-font: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", "Fira Code", Consolas, ui-monospace, monospace;
   /* Interfaz de esquinas rectas: cambiar esto redondea toda la app de golpe. */
   --radius: 0;
 }
@@ -62,39 +65,46 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 0 8px 0 0;
   background: var(--bg-chrome);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
-  min-height: 40px;
+  height: 42px;
 }
 
-/* La tira de pestanas ocupa lo que dejan libre los botones de la derecha y
-   nunca crece por encima: si no caben, se desplaza y aparecen las flechas. */
+/* La tira de pestanas se queda con todo el ancho que dejan libre los botones
+   de la derecha. Las pestanas se van estrechando para caber, como en un
+   navegador; solo cuando ya no pueden encoger mas, la tira se desplaza y
+   aparecen las flechas. Las pestanas apoyan en el borde inferior de la barra
+   para que la activa se funda con el terminal. */
 #tabs-strip {
   display: flex;
-  align-items: center;
-  flex: 0 1 auto;
+  align-items: flex-end;
+  align-self: stretch;
+  flex: 1 1 auto;
   min-width: 0;
+  padding-left: 6px;
 }
 #tabs {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1 1 auto;
   min-width: 0;
+  height: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
 #tabs::-webkit-scrollbar { display: none; }
 .tabs-scroll {
   flex: 0 0 auto;
+  align-self: center;
   border: 1px solid var(--border);
   background: var(--bg-elev);
   color: var(--fg);
   border-radius: var(--radius);
   width: 22px;
-  height: 27px;
+  height: 26px;
   padding: 0;
   cursor: pointer;
   font-family: inherit;
@@ -107,46 +117,86 @@ body {
 #tabs-next { margin-left: 4px; }
 
 .tab {
+  position: relative;
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
-  gap: 7px;
-  padding: 5px 8px 5px 11px;
+  /* Ancho elastico: parte de 180px y encoge hasta 60px antes de desbordar. */
+  flex: 1 1 180px;
+  min-width: 60px;
+  max-width: 230px;
+  height: 33px;
+  margin-bottom: -1px; /* pisa el borde inferior de la barra */
+  gap: 6px;
+  padding: 0 5px 0 8px;
   border: 1px solid transparent;
+  border-bottom: 0;
+  border-top: 2px solid transparent;
   border-radius: var(--radius);
   background: transparent;
   color: var(--fg-dim);
   cursor: pointer;
   white-space: nowrap;
-  max-width: 220px;
-  font-size: 12.5px;
+  font-family: var(--tab-font);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+/* Entre pestanas inactivas, una linea fina las separa sin dibujar cajas. */
+.tab:not(.active)::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 9px;
+  bottom: 8px;
+  width: 1px;
+  background: var(--border);
+}
+.tab:first-child::before, .tab.active + .tab::before, .tab:hover::before, .tab:hover + .tab::before {
+  display: none;
 }
 .tab:hover { background: var(--bg-elev); color: var(--fg); }
-/* Sin subrayado de acento: al seguir el radio del borde se curvaba en los
-   extremos y parecia un adorno suelto. La pestana activa se distingue por
-   fondo, borde y peso del texto. */
+/* La activa toma el fondo del terminal y una ceja verde arriba: queda unida
+   a lo que hay debajo, como una carpeta abierta. */
 .tab.active {
-  background: var(--bg-elev);
+  background: var(--bg);
   border-color: var(--border);
+  border-top-color: var(--accent);
   color: var(--fg);
   font-weight: 600;
 }
+.tab .tab-index {
+  flex: 0 0 auto;
+  min-width: 1ch;
+  font-size: 10px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim);
+  opacity: 0.8;
+}
+.tab.active .tab-index { color: var(--accent-2); opacity: 1; }
 .tab .tab-title {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 165px;
 }
+/* La cruz solo aparece en la activa y al pasar el raton: con muchas pestanas
+   una fila de cruces es ruido y hace que se cierren sin querer. */
 .tab .tab-close {
+  flex: 0 0 auto;
   border: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
   font-size: 14px;
   line-height: 1;
-  padding: 1px 4px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
   border-radius: 0;
   opacity: 0.55;
 }
+/* En las inactivas ni ocupa sitio: ese hueco es titulo. */
+.tab:not(.active):not(:hover) .tab-close { display: none; }
 .tab .tab-close:hover { opacity: 1; background: rgba(255, 107, 107, 0.22); }
 .tab.dead .tab-title { text-decoration: line-through; opacity: 0.6; }
 
@@ -157,7 +207,8 @@ body {
   border-color: rgba(57, 255, 20, 0.45);
   animation: tabwaiting 1.5s ease-in-out infinite;
 }
-.tab.waiting .tab-dot { font-size: 8px; line-height: 1; color: var(--accent); }
+.tab.waiting::before { display: none; }
+.tab.waiting .tab-dot { flex: 0 0 auto; font-size: 8px; line-height: 1; color: var(--accent); }
 @keyframes tabwaiting {
   0%, 100% { background: rgba(57, 255, 20, 0.09); }
   50% { background: rgba(57, 255, 20, 0.26); border-color: var(--accent); }
@@ -170,6 +221,16 @@ html[data-ui="claro"] .tab.waiting {
 @keyframes tabwaiting-claro {
   0%, 100% { background: rgba(15, 138, 46, 0.10); }
   50% { background: rgba(15, 138, 46, 0.26); border-color: var(--accent); }
+}
+
+#btn-new-tab {
+  flex: 0 0 auto;
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  height: 26px;
 }
 /* Quien pide menos movimiento se queda con el tinte fijo, sin parpadeo. */
 @media (prefers-reduced-motion: reduce) {
@@ -234,17 +295,13 @@ select:focus, input:focus { outline: 2px solid var(--accent-2); outline-offset: 
   background: var(--bg);
 }
 
-/* Una vista por pestana; dentro, uno o varios paneles en fila o columna. */
+/* Una vista por pestana con un unico terminal dentro. */
 .tab-view {
   position: absolute;
   inset: 0;
   display: none;
 }
 .tab-view.active { display: flex; }
-/* Prefijo "dir-" a proposito: una clase suelta `row` chocaria con la `.row`
-   del formulario de ajustes, que impone align-items:center. */
-.tab-view.dir-row { flex-direction: row; }
-.tab-view.dir-column { flex-direction: column; }
 
 .term-pane {
   position: relative;
@@ -252,25 +309,9 @@ select:focus, input:focus { outline: 2px solid var(--accent-2); outline-offset: 
   min-width: 0;
   min-height: 0;
   padding: 6px 4px 4px 8px;
-  border: 1px solid transparent;
   border-radius: 0;
 }
-/* El borde solo aparece cuando hay mas de un panel: asi se sabe cual escucha. */
-.tab-view.split .term-pane.focused { border-color: var(--accent); }
 .term-pane .xterm { height: 100%; }
-
-.pane-divider {
-  flex: 0 0 6px;
-  background: var(--border);
-  position: relative;
-}
-.pane-divider:hover, .pane-divider.dragging { background: var(--accent); }
-.tab-view.dir-row > .pane-divider { cursor: col-resize; }
-.tab-view.dir-column > .pane-divider { cursor: row-resize; }
-
-/* Sin esto, el puntero "cae" dentro de un iframe/canvas al arrastrar rapido. */
-body.resizing-panes { cursor: inherit; }
-body.resizing-panes .xterm { pointer-events: none; }
 
 .xterm-viewport::-webkit-scrollbar { width: 11px; }
 .xterm-viewport::-webkit-scrollbar-thumb {
