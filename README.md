@@ -27,13 +27,13 @@ y genera el icono.
 | --- | --- |
 | Arranque normal | `npm start` o doble clic en `Iniciar-AdminTerm.bat` |
 | Forzar que no pida administrador | `npm run start:normal` |
-| Comprobar que todo funciona | `npm run selftest` (58 comprobaciones, sin abrir ventana) |
+| Comprobar que todo funciona | `npm run selftest` (60 comprobaciones, sin abrir ventana) |
 | Comprobar que al cerrar no queda nada vivo | `npm run test:cierre` (abre una ventana unos segundos) |
 | Acceso directo en Escritorio + Inicio | `powershell -ExecutionPolicy Bypass -File Crear-acceso-directo.ps1` |
 | Generar un `.exe` distribuible | `npm run build` (portable) o `npm run dist` (instalador) |
 
 `npm run build` deja un ejecutable autocontenido en
-`dist\AdminTerm-portable-1.3.1.exe` (~86 MB) que funciona en cualquier Windows
+`dist\AdminTerm-portable-1.4.0.exe` (~86 MB) que funciona en cualquier Windows
 x64 sin Node ni instalación.
 
 Desde la 1.3.0 AdminTerm abre como **usuario normal**: como administrador Windows
@@ -58,10 +58,10 @@ WebGL. Detecta automáticamente Windows PowerShell, PowerShell 7, cmd, Git Bash 
 
 **Legibilidad.** Tipografía, tamaño, interlineado, espaciado entre letras y grosor
 configurables; detecta qué fuentes monoespaciadas tienes realmente instaladas
-(Cascadia Mono, JetBrains Mono, Fira Code…). Cuatro temas (oscuro, oscuro suave,
+(JetBrains Mono, Cascadia Mono, Fira Code…). Cuatro temas (oscuro, oscuro suave,
 noche y claro) y una opción para forzar contraste mínimo AA sobre los colores ANSI
-que emitan las CLI. En Ajustes → Apariencia, «Restablecer» vuelve a tamaño 15 e
-interlineado 1.35.
+que emitan las CLI. En Ajustes → Apariencia, «Restablecer» vuelve a tamaño 14 e
+interlineado 1.2. La fuente por defecto, JetBrains Mono, viene incluida en la app.
 
 **Modo noche.** Dentro del horario que elijas (por defecto de 20:00 a 07:00) suma
 puntos al tamaño de letra, abre el interlineado y cambia a un tema cálido sin
@@ -134,11 +134,17 @@ panel activo, los comandos que listan lo que puedes ejecutar (`Get-Command`,
 sus proporciones y en qué carpeta estaba cada uno, y los reconstruye al abrir.
 También recuerda el tamaño y la posición de la ventana.
 
+**Barra y panel lateral.** Las pestañas se reparten el ancho de la barra y se encogen
+hasta 110 px; si aun así no caben, aparecen las flechas. El botón de las tres líneas
+abre un panel a la derecha con el tamaño de letra, la shell de las pestañas nuevas,
+los proyectos recientes, la ayuda y los ajustes. Se superpone al terminal sin cambiarle
+el tamaño, y se cierra con `Esc` o con un clic fuera.
+
 **Proyectos recientes.** Cada shell (PowerShell, cmd y Git Bash) anuncia en qué
 carpeta está en cada prompt, con la misma secuencia `OSC 9;9` que usa Windows
 Terminal. Con eso AdminTerm lleva una lista de las carpetas en las que has
 trabajado y te la enseña al arrancar: pulsa una y se abre una pestaña ahí. La
-lista está siempre en el botón del reloj o con `Ctrl+Shift+R`. La carpeta del panel activo
+lista está siempre en el panel lateral o con `Ctrl+Shift+R`. La carpeta del panel activo
 aparece también en la barra de estado (clic para copiar la ruta); se puede quitar del
 arranque en Ajustes → Sesión. Tu carpeta de usuario, la raíz de una unidad y
 Windows no cuentan como proyecto.
@@ -174,7 +180,7 @@ aplican en vivo a todos los paneles abiertos.
 | `Ctrl+Shift+M` | Micrófono |
 | `Ctrl+Shift+O` | Insertar rutas de archivos |
 | `Ctrl+Shift+N` | Encender o apagar el modo noche |
-| `Ctrl` `+` / `-` / `0` | Tamaño de letra |
+| `Ctrl` `+` / `-` / `0` o `Ctrl` + rueda | Tamaño de letra |
 | `Ctrl+,` | Ajustes |
 | Clic derecho | Copia la selección, o pega si no hay selección |
 
@@ -238,3 +244,6 @@ clientes de escritorio; usa una key con el menor alcance posible.
 Los iconos de la interfaz son [Codicons](https://github.com/microsoft/vscode-codicons)
 de Microsoft, bajo licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 `npm install` copia solo los que se usan a `src/renderer/vendor/icons.js`.
+
+La fuente [JetBrains Mono](https://www.jetbrains.com/lp/mono/) se distribuye con la app
+bajo licencia [OFL 1.1](https://openfontlicense.org/).

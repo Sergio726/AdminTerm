@@ -20,21 +20,6 @@
     </div>
     <button id="btn-new-tab" class="icon-btn" title="Nueva pestaña (Ctrl+Shift+T). Clic derecho: lista de pestañas abiertas" aria-label="Nueva pestaña"><svg class="ico" aria-hidden="true"><use href="#i-add"/></svg></button>
 
-    <div class="group" role="group" aria-label="Dividir">
-      <button id="btn-split-right" class="icon-btn" title="Dividir a la derecha (Alt+Shift++)" aria-label="Dividir a la derecha"><svg class="ico" aria-hidden="true"><use href="#i-split-horizontal"/></svg></button>
-      <button id="btn-split-down" class="icon-btn" title="Dividir abajo (Alt+Shift+-)" aria-label="Dividir abajo"><svg class="ico" aria-hidden="true"><use href="#i-split-vertical"/></svg></button>
-    </div>
-
-    <div class="spacer"></div>
-
-    <select id="shell-select" title="Shell para las nuevas pestañas y paneles" aria-label="Shell"></select>
-
-    <div class="group" role="group" aria-label="Tamaño de letra">
-      <button id="btn-font-minus" class="icon-btn text-btn" title="Reducir letra (Ctrl+-)" aria-label="Reducir letra">A&minus;</button>
-      <span id="font-size-label" aria-live="polite"></span>
-      <button id="btn-font-plus" class="icon-btn text-btn" title="Aumentar letra (Ctrl++)" aria-label="Aumentar letra">A+</button>
-    </div>
-
     <button id="btn-files" class="icon-btn" title="Insertar rutas de archivos (Ctrl+Shift+O). También puedes arrastrar y soltar." aria-label="Insertar archivos">
       <svg class="ico" aria-hidden="true"><use href="#i-attach"/></svg>
     </button>
@@ -44,14 +29,42 @@
       <svg class="ico ico-recording" aria-hidden="true"><use href="#i-mic-filled"/></svg>
     </button>
 
-    <button id="btn-recent" class="icon-btn" title="Proyectos recientes (Ctrl+Shift+R)" aria-label="Proyectos recientes"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg></button>
-
-    <button id="btn-help" class="icon-btn" title="Ayuda: atajos y comandos de la shell (F1)" aria-label="Ayuda"><svg class="ico" aria-hidden="true"><use href="#i-question"/></svg></button>
-
-    <button id="btn-settings" class="icon-btn" title="Ajustes (Ctrl+,)" aria-label="Ajustes"><svg class="ico" aria-hidden="true"><use href="#i-settings-gear"/></svg></button>
+    <button id="btn-menu" class="icon-btn" title="Más opciones: tamaño de letra, shell, proyectos recientes, ayuda y ajustes" aria-label="Más opciones" aria-expanded="false" aria-controls="side-panel"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
   </header>
 
-  <main id="terminals"></main>
+  <div id="workspace">
+    <main id="terminals"></main>
+
+    <!-- Superpuesto al terminal a proposito: si le quitara ancho, Claude Code y
+         Codex tendrian que redibujar su pantalla cada vez que se abre. -->
+    <aside id="side-panel" tabindex="-1" aria-label="Más opciones" hidden>
+      <section>
+        <h3>Tamaño de letra</h3>
+        <div class="side-font" role="group" aria-label="Tamaño de letra">
+          <button id="btn-font-minus" class="icon-btn text-btn" title="Reducir letra (Ctrl+-)" aria-label="Reducir letra">A&minus;</button>
+          <span id="font-size-label" aria-live="polite"></span>
+          <button id="btn-font-plus" class="icon-btn text-btn" title="Aumentar letra (Ctrl++)" aria-label="Aumentar letra">A+</button>
+        </div>
+        <p class="hint">También con <kbd>Ctrl</kbd> + rueda del ratón sobre el terminal.</p>
+      </section>
+
+      <section>
+        <h3>Shell para pestañas nuevas</h3>
+        <select id="shell-select" aria-label="Shell para pestañas nuevas"></select>
+      </section>
+
+      <section>
+        <h3>Proyectos recientes</h3>
+        <div id="side-recent" class="recent-list"></div>
+        <button id="btn-recent" class="side-item" title="Proyectos recientes (Ctrl+Shift+R)"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>Ver todos</button>
+      </section>
+
+      <section class="side-foot">
+        <button id="btn-help" class="side-item" title="Ayuda: atajos y comandos de la shell (F1)"><svg class="ico" aria-hidden="true"><use href="#i-question"/></svg>Ayuda<kbd>F1</kbd></button>
+        <button id="btn-settings" class="side-item" title="Ajustes (Ctrl+,)"><svg class="ico" aria-hidden="true"><use href="#i-settings-gear"/></svg>Ajustes<kbd>Ctrl+,</kbd></button>
+      </section>
+    </aside>
+  </div>
 
   <!-- Clic derecho en "+": todas las pestañas abiertas, aunque no quepan en la barra. -->
   <div id="tab-menu" role="menu" aria-label="Pestañas abiertas" hidden></div>
@@ -157,11 +170,11 @@
           </label>
           <div class="row">
             <span>Lectura cómoda</span>
-            <button id="btn-reset-reading" class="ghost small">Restablecer a tamaño 15 e interlineado 1.35</button>
+            <button id="btn-reset-reading" class="ghost small">Restablecer a tamaño 14 e interlineado 1.2</button>
           </div>
           <p class="hint">
-            Un interlineado de 1.3 a 1.4 separa las líneas lo justo para leer durante
-            horas sin que el texto se apelmace.
+            Con más interlineado el texto respira mejor, pero entran menos líneas. Para
+            leer textos largos con comodidad prueba entre 1.3 y 1.4.
           </p>
         </section>
 
@@ -261,8 +274,8 @@
           <p class="hint">
             Cada shell anuncia en qué carpeta está (PowerShell, cmd y Git Bash). Con eso
             AdminTerm recuerda en qué proyectos has trabajado, reabre cada pestaña en su
-            carpeta y la muestra en la barra de estado. La lista está siempre en el botón
-            de proyectos recientes o con Ctrl+Shift+R.
+            carpeta y la muestra en la barra de estado. La lista está siempre en el panel
+            «Más opciones» o con Ctrl+Shift+R.
           </p>
           <label class="row check">
             <input id="set-globalHotkeyEnabled" type="checkbox" />
@@ -365,7 +378,7 @@
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> micrófono</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> insertar archivos</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> modo noche</li>
-            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> tamaño de letra</li>
+            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> o <kbd>Ctrl</kbd> + rueda: tamaño de letra</li>
           </ul>
           <p class="hint" id="paths-hint"></p>
         </section>
@@ -416,7 +429,7 @@
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> dictar por micrófono</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> insertar rutas de archivos</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> encender o apagar el modo noche</li>
-            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> tamaño de letra</li>
+            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> o <kbd>Ctrl</kbd> + rueda: tamaño de letra</li>
             <li><kbd>Ctrl</kbd>+<kbd>,</kbd> ajustes</li>
             <li>Clic derecho: copia la selección, o pega si no hay nada seleccionado</li>
             <li>Clic en la carpeta de la barra de estado: copia su ruta</li>

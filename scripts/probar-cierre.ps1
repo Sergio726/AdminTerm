@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Path $profileDir | Out-Null
 $pane = @{ shellKey = 'powershell'; cwd = $env:USERPROFILE; flex = 1 }
 $tab = @{ direction = 'row'; activePane = 0; panes = @($pane) }
 $seed = @{
-  settingsVersion = 2; autoElevate = $false; restoreSession = $true; showRecentOnStart = $false
+  settingsVersion = 3; autoElevate = $false; restoreSession = $true; showRecentOnStart = $false
   session = @{ activeIndex = 0; tabs = @($tab, $tab, $tab) }
 }
 [IO.File]::WriteAllText((Join-Path $profileDir 'settings.json'), ($seed | ConvertTo-Json -Depth 8))

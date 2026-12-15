@@ -1,7 +1,7 @@
 {
   "name": "adminterm",
   "productName": "AdminTerm",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Terminal de escritorio ultraligera con privilegios de administrador, dictado por microfono y carga de archivos. Pensada para usar Claude Code y Codex.",
   "main": "src/main.js",
   "author": "Sebastian",
@@ -21,6 +21,7 @@
     "@lydell/node-pty": "1.1.0"
   },
   "devDependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "@vscode/codicons": "^0.0.46-24",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",

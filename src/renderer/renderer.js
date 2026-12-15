@@ -50,8 +50,14 @@ const THEMES = {
 /** Tema de la interfaz (barras, ajustes) que acompana a cada tema del terminal. */
 const UI_THEME = { oscuro: 'oscuro', 'oscuro-suave': 'oscuro', claro: 'claro', noche: 'noche' };
 
+/** Fuente incluida en la app (vendor/fonts): esta aunque Windows no la tenga. */
+const BUNDLED_FONT = 'JetBrains Mono';
+/** Lectura por defecto: la usan Ctrl+0 y el boton de Ajustes (ver DEFAULTS en main.js). */
+const READING = { fontSize: 14, lineHeight: 1.2 };
+const SIDE_RECENT = 6;
+
 const FONT_CANDIDATES = [
-  'Cascadia Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Hack',
+  BUNDLED_FONT, 'Cascadia Mono', 'Cascadia Code', 'Fira Code', 'Hack',
   'IBM Plex Mono', 'Source Code Pro', 'DejaVu Sans Mono', 'Consolas',
   'Lucida Console', 'Courier New',
 ];
@@ -91,6 +97,7 @@ const els = {
   btnMic: $('btn-mic'), modal: $('settings-modal'), toast: $('toast'),
   searchBar: $('search-bar'), searchInput: $('search-input'),
   helpModal: $('help-modal'), recentModal: $('recent-modal'), recentList: $('recent-list'),
+  sidePanel: $('side-panel'), sideRecent: $('side-recent'), btnMenu: $('btn-menu'),
 };
 
 /** El panel que recibe teclado, archivos y dictado. */
@@ -160,6 +167,20 @@ function detectFonts(names) {
     }
     return false;
   });
+}
+
+/**
+ * Deja lista la fuente incluida antes de que xterm mida el ancho de la letra:
+ * si midiera con la de reserva, las columnas saldrian mal. Solo lee los
+ * grosores en uso; el texto de muestra incluye un caracter de latin-ext.
+ */
+async function loadBundledFont(weight) {
+  const weights = new Set(['400', '700', String(weight || 400)]);
+  try {
+    await Promise.all([...weights].map((w) => document.fonts.load(`${w} 16px "${BUNDLED_FONT}"`, 'Añő')));
+  } catch (err) {
+    console.warn('no se pudo cargar la fuente incluida:', err.message);
+  }
 }
 
 function fontStack(primary) {
@@ -336,8 +357,9 @@ function renderTabs() {
     const label = tab.panes.length > 1 ? `${tab.title} (${tab.panes.length})` : tab.title;
     if (tab.titleEl.textContent !== label) tab.titleEl.textContent = label;
 
-    // Al pasar el raton se ve en que carpeta trabaja la pestana.
-    const tip = tab.cwd || '';
+    // Encogida, la pestana corta el titulo: al pasar el raton se ve entero,
+    // con la carpeta en la que trabaja.
+    const tip = [label, tab.cwd].filter(Boolean).join('\n');
     if (tab.el.title !== tip) tab.el.title = tip;
   }
 
@@ -508,7 +530,8 @@ function updateStatus() {
     : '';
   els.statusShell.textContent = shellLabel + size + panes;
   const eff = effectiveSettings();
-  els.fontLabel.textContent = String(eff.fontSize);
+  const pendingZoom = zoomTarget === null ? 0 : zoomTarget - settings.fontSize;
+  els.fontLabel.textContent = String(Math.min(40, eff.fontSize + pendingZoom));
   els.fontLabel.title = eff.fontSize !== settings.fontSize
     ? `Tamaño ${settings.fontSize} + ${eff.fontSize - settings.fontSize} del modo noche`
     : `Tamaño ${settings.fontSize}`;
@@ -1157,6 +1180,7 @@ function removeRecent(p) {
   recentProjects.splice(i, 1);
   scheduleRecentSave();
   if (!els.recentModal.hidden) fillRecentList();
+  if (!els.sidePanel.hidden) fillRecentList(els.sideRecent, SIDE_RECENT);
 }
 
 function scheduleRecentSave() {
@@ -1183,8 +1207,8 @@ function relativeTime(iso) {
   return months <= 1 ? 'hace 1 mes' : `hace ${months} meses`;
 }
 
-function fillRecentList() {
-  const host = els.recentList;
+/** Rellena la ventana de recientes o, con `limit`, la lista corta del panel lateral. */
+function fillRecentList(host = els.recentList, limit = Infinity) {
   host.textContent = '';
 
   if (!recentProjects.length) {
@@ -1195,7 +1219,7 @@ function fillRecentList() {
     return;
   }
 
-  for (const entry of recentProjects) {
+  for (const entry of recentProjects.slice(0, limit)) {
     // Un div con role=button y no un <button>: dentro va el boton de quitar,
     // y un boton dentro de otro no es HTML valido.
     const row = document.createElement('div');
@@ -1247,6 +1271,7 @@ function fillRecentList() {
  */
 async function openProject(p) {
   closeRecent();
+  closeSidePanel();
   const spare = tabs.filter((t) => t.panes.length === 1 && !t.panes[0].touched && !t.panes[0].dead);
   const onlySpare = spare.length === tabs.length;
   const tab = await newTab(settings.shell, p);
@@ -1258,6 +1283,7 @@ async function openProject(p) {
 
 function openRecent() {
   closeTabMenu();
+  closeSidePanel();
   fillRecentList();
   $('recent-show-on-start').checked = !!settings.showRecentOnStart;
   els.recentModal.hidden = false;
@@ -1276,6 +1302,38 @@ function toggleRecent() {
   if (els.recentModal.hidden) openRecent();
   else closeRecent();
 }
+
+// --- panel lateral "Mas opciones" -------------------------------------------
+
+function openSidePanel() {
+  closeTabMenu();
+  fillRecentList(els.sideRecent, SIDE_RECENT);
+  els.sidePanel.hidden = false;
+  els.btnMenu.setAttribute('aria-expanded', 'true');
+  els.sidePanel.focus();
+}
+
+function closeSidePanel() {
+  if (els.sidePanel.hidden) return;
+  // Solo se devuelve el foco si lo tenia el panel: con un clic fuera, el foco
+  // ya va camino de lo que se haya pulsado.
+  const hadFocus = els.sidePanel.contains(document.activeElement);
+  els.sidePanel.hidden = true;
+  els.btnMenu.setAttribute('aria-expanded', 'false');
+  const pane = activePane();
+  if (hadFocus && pane) pane.term.focus();
+}
+
+function toggleSidePanel() {
+  if (els.sidePanel.hidden) openSidePanel();
+  else closeSidePanel();
+}
+
+// En captura: el terminal se queda con el mousedown y no lo deja subir.
+document.addEventListener('mousedown', (e) => {
+  if (els.sidePanel.hidden || els.sidePanel.contains(e.target) || els.btnMenu.contains(e.target)) return;
+  closeSidePanel();
+}, true);
 
 async function pickProjectFolder() {
   const dirs = await api.pickFolder();
@@ -1687,6 +1745,7 @@ document.addEventListener('keydown', (e) => {
     if (!els.recentModal.hidden) return closeRecent();
     if (!els.helpModal.hidden) return closeHelp();
     if (!els.modal.hidden) return closeSettings();
+    if (!els.sidePanel.hidden) return closeSidePanel();
     if (!els.toast.hidden) return hideToast();
     return;
   }
@@ -1752,7 +1811,7 @@ document.addEventListener('keydown', (e) => {
   if (k === ',') return openSettings();
   if (k === '+' || k === '=') return setFontSize(settings.fontSize + 1);
   if (k === '-') return setFontSize(settings.fontSize - 1);
-  if (k === '0') return setFontSize(15);
+  if (k === '0') return setFontSize(READING.fontSize);
   if (/^[1-9]$/.test(k)) {
     const tab = tabs[Number(k) - 1];
     if (tab) activateTab(tab);
@@ -1765,12 +1824,41 @@ function cycleTab(delta) {
   activateTab(tabs[(i + delta + tabs.length) % tabs.length]);
 }
 
+// --- Ctrl + rueda -----------------------------------------------------------
+//
+// Cambiar la letra guarda los ajustes y reajusta todas las pestanas (y cada
+// CLI redibuja su pantalla). Por eso se juntan los pasos de un mismo giro y se
+// aplican una sola vez, cuando la rueda para; el numero si cambia al momento.
+
+const ZOOM_SETTLE_MS = 80;
+const ZOOM_NOTCH = 40; // un raton manda 100 o mas por paso; un touchpad, muy poco
+let zoomTarget = null;
+let zoomTimer = null;
+let zoomRest = 0;
+
+function zoomBy(steps) {
+  const from = zoomTarget === null ? settings.fontSize : zoomTarget;
+  zoomTarget = Math.min(40, Math.max(8, from + steps));
+  updateStatus();
+  flashStatus(`Letra ${els.fontLabel.textContent}`);
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(() => {
+    const size = zoomTarget;
+    zoomTarget = null;
+    setFontSize(size);
+  }, ZOOM_SETTLE_MS);
+}
+
 els.terminals.addEventListener(
   'wheel',
   (e) => {
-    if (!e.ctrlKey) return;
+    if (!e.ctrlKey || !e.deltaY) return;
     e.preventDefault();
-    setFontSize(settings.fontSize + (e.deltaY < 0 ? 1 : -1));
+    if (Math.sign(zoomRest) !== Math.sign(e.deltaY)) zoomRest = 0;
+    zoomRest += e.deltaY;
+    if (Math.abs(zoomRest) < ZOOM_NOTCH && e.deltaMode === 0) return;
+    zoomRest = 0;
+    zoomBy(e.deltaY < 0 ? 1 : -1);
   },
   { passive: false }
 );
@@ -1883,6 +1971,7 @@ function fillHelpCommands() {
 }
 
 function openHelp() {
+  closeSidePanel();
   fillHelpCommands();
   els.helpModal.hidden = false;
 }
@@ -1902,8 +1991,12 @@ function toggleHelp() {
 // Ajustes
 // ---------------------------------------------------------------------------
 
+let settingsWrites = 0; // lo mira el selftest: un giro de rueda guarda una vez
+
 async function patchSettings(patch) {
+  settingsWrites++;
   settings = await api.setSettings(patch);
+  if (patch.fontWeight || patch.fontFamily) await loadBundledFont(settings.fontWeight);
   applySettings();
 }
 
@@ -1936,6 +2029,7 @@ function applySettings() {
 }
 
 function openSettings() {
+  closeSidePanel();
   fillSettingsForm();
   els.modal.hidden = false;
   refreshMicDevices();
@@ -2076,10 +2170,10 @@ function bindSettingsForm() {
   });
   $('btn-reset-reading').addEventListener('click', async (e) => {
     e.preventDefault();
-    await patchSettings({ fontSize: 15, lineHeight: 1.35 });
-    $('set-fontSize').value = 15;
-    $('set-lineHeight').value = 1.35;
-    toast('Lectura restablecida: tamaño 15 e interlineado 1.35.', 'ok');
+    await patchSettings(READING);
+    $('set-fontSize').value = READING.fontSize;
+    $('set-lineHeight').value = READING.lineHeight;
+    toast(`Lectura restablecida: tamaño ${READING.fontSize} e interlineado ${READING.lineHeight}.`, 'ok');
   });
 
   $('set-stt-autoSend').addEventListener('change', (e) =>
@@ -2188,8 +2282,7 @@ function bindToolbar() {
     patchSettings({ showRecentOnStart: e.target.checked })
   );
 
-  $('btn-split-right').addEventListener('click', () => splitActive('row'));
-  $('btn-split-down').addEventListener('click', () => splitActive('column'));
+  els.btnMenu.addEventListener('click', toggleSidePanel);
   $('btn-files').addEventListener('click', pickFiles);
   $('btn-help').addEventListener('click', toggleHelp);
   $('help-close').addEventListener('click', closeHelp);
@@ -2220,9 +2313,10 @@ async function boot() {
   info = await api.info();
   settings = await api.getSettings();
 
+  await loadBundledFont(settings.fontWeight);
   availableFonts = detectFonts(FONT_CANDIDATES);
   if (!availableFonts.includes(settings.fontFamily) && availableFonts.length) {
-    const preferred = ['Cascadia Mono', 'JetBrains Mono', 'Cascadia Code', 'Consolas'];
+    const preferred = [BUNDLED_FONT, 'Cascadia Mono', 'Cascadia Code', 'Consolas'];
     settings.fontFamily = preferred.find((f) => availableFonts.includes(f)) || availableFonts[0];
   }
 
@@ -2325,6 +2419,8 @@ window.__adminTerm = {
   closeTabMenu,
   openRecent,
   closeRecent,
+  openSidePanel,
+  closeSidePanel,
   openProject,
   noteProject,
   removeRecent,
@@ -2347,6 +2443,7 @@ window.__adminTerm = {
     nightOverride = value === null ? null : { value: !!value, scheduled: nightScheduled() };
     refreshNight(true);
   },
+  get settingsWrites() { return settingsWrites; },
   get nightActive() { return nightActiveNow; },
   get lastPaneError() { return lastPaneError; },
   get recentProjects() { return recentProjects; },

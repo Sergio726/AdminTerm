@@ -24,7 +24,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 // Sube cuando un cambio de comportamiento tiene que aplicarse tambien a los
 // ajustes ya guardados (cambiar DEFAULTS no los toca). Ver migrateSettings().
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
 
 const DEFAULTS = {
   settingsVersion: SETTINGS_VERSION,
@@ -35,9 +35,9 @@ const DEFAULTS = {
   autoElevate: false,
   shell: 'powershell',
   startCwd: '',
-  fontFamily: 'Cascadia Mono',
-  fontSize: 15,
-  lineHeight: 1.35,
+  fontFamily: 'JetBrains Mono',
+  fontSize: 14,
+  lineHeight: 1.2,
   letterSpacing: 0,
   fontWeight: 400,
   cursorStyle: 'bar',
@@ -112,6 +112,13 @@ function migrateSettings(stored) {
     // una eleccion: se cambia una vez y se avisa.
     if (stored.autoElevate !== false) out.pendingNotice = 'normal-por-defecto';
     out.autoElevate = false;
+  }
+  if (from < 3) {
+    // v3: nueva letra de lectura. Se aplica una vez; lo que se cambie despues
+    // en Ajustes se respeta.
+    out.fontFamily = DEFAULTS.fontFamily;
+    out.fontSize = DEFAULTS.fontSize;
+    out.lineHeight = DEFAULTS.lineHeight;
   }
   out.settingsVersion = SETTINGS_VERSION;
   return out;
@@ -466,10 +473,12 @@ function killAllSessions() {
  * perdia la ventana pero seguia viva para siempre, con sus shells. En Windows
  * process.kill sobre uno mismo es TerminateProcess: no espera a nada, y los
  * ajustes ya estan en disco porque se escriben de forma sincrona. El selftest
- * necesita devolver un codigo de salida, y eso solo lo da process.exit.
+ * necesita devolver un codigo de salida, y process.exit(0) llegaba a Windows
+ * como 1 con las sesiones de ConPTY recien cerradas: reallyExit lo entrega bien.
  */
 function forceExit(code) {
-  if (!IS_WIN || SELFTEST) process.exit(code);
+  if (SELFTEST) process.reallyExit(code);
+  if (!IS_WIN) process.exit(code);
   process.kill(process.pid, 'SIGKILL');
 }
 
@@ -1010,7 +1019,7 @@ const SELFTEST_SCRIPT = String.raw`
 
   // ...y en reposo no debe quedar ninguna capa superpuesta encima del terminal.
   const overlays = ['drop-overlay', 'mic-overlay', 'search-bar', 'toast', 'settings-modal', 'help-modal',
-    'recent-modal', 'tab-menu'].filter(shown);
+    'recent-modal', 'tab-menu', 'side-panel'].filter(shown);
   add('capas en reposo', overlays.length === 0, overlays.length ? 'visibles por error: ' + overlays.join(', ') : 'todas ocultas');
 
   // --- portapapeles (copiar/pegar), preservando lo que tuviera el usuario ---
@@ -1233,12 +1242,23 @@ const SELFTEST_SCRIPT = String.raw`
   const tabsEl = document.getElementById('tabs');
   const savedTitles = app.tabs.map((t) => t.panes[0].title);
   const extraTabs = [];
-  for (let i = 0; i < 3; i++) {
-    const t = await app.newTab();
-    if (t) extraTabs.push(t);
-  }
-  app.tabs.forEach((t, i) => { t.panes[0].title = 'pestana con un titulo muy largo ' + (i + 1); });
-  app.renderTabs();
+  const longTitles = () => {
+    app.tabs.forEach((t, i) => { t.panes[0].title = 'pestana con un titulo muy largo ' + (i + 1); });
+    app.renderTabs();
+  };
+  // Primero se encogen: mientras quepan a 110 px no hay flechas.
+  const fits = Math.floor((tabsEl.parentElement.clientWidth + 4) / 114);
+  while (app.tabs.length < Math.min(6, fits)) extraTabs.push(await app.newTab());
+  longTitles();
+  await sleep(150);
+  const widths = app.tabs.map((t) => Math.round(t.el.getBoundingClientRect().width));
+  const shrunk = tabsEl.scrollWidth <= tabsEl.clientWidth + 1 && document.getElementById('tabs-next').hidden &&
+    widths.every((w) => w >= 109 && w <= 221);
+  add('las pestanas se encogen', shrunk, app.tabs.length + ' pestanas de ' + widths[0] + ' px en ' + window.innerWidth +
+    ' px de ventana' + (shrunk ? ', sin flechas' : ': NO caben'));
+  // Y con mas de las que caben, la barra se desplaza.
+  while (app.tabs.length <= fits && app.tabs.length < 20) extraTabs.push(await app.newTab());
+  longTitles();
   await sleep(150);
   const overflowed = tabsEl.scrollWidth > tabsEl.clientWidth + 1;
   const arrowsShown = !document.getElementById('tabs-next').hidden;
@@ -1357,6 +1377,55 @@ const SELFTEST_SCRIPT = String.raw`
     nightOn ? (nightOff ? 'letra ' + baseSize + ' -> ' + (baseSize + 3) + ', tema noche en terminal e interfaz, y vuelta atras sin tocar los ajustes'
       : 'no vuelve a como estaba') : 'no se aplica o modifica los ajustes guardados');
 
+  // --- panel lateral: se superpone (no cambia el tamano del terminal) ---
+  const sizeNow = () => app.activePane.term.cols + 'x' + app.activePane.term.rows;
+  const sizeBefore = sizeNow();
+  const menuBtn = document.getElementById('btn-menu');
+  menuBtn.click();
+  await sleep(250);
+  const sideOpen = shown('side-panel') && menuBtn.getAttribute('aria-expanded') === 'true';
+  const sideHas = ['btn-font-minus', 'btn-font-plus', 'shell-select', 'side-recent', 'btn-recent', 'btn-help', 'btn-settings']
+    .filter((id) => !document.querySelector('#side-panel #' + id));
+  const sameSize = sizeNow() === sizeBefore;
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const escCloses = !shown('side-panel');
+  menuBtn.click();
+  document.getElementById('terminals').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  const outsideCloses = !shown('side-panel');
+  menuBtn.click();
+  document.getElementById('btn-settings').click();
+  const handsOver = !shown('side-panel') && shown('settings-modal');
+  app.closeSettings();
+  add('panel lateral', sideOpen && !sideHas.length && sameSize && escCloses && outsideCloses && handsOver,
+    JSON.stringify({ abre: sideOpen, faltan: sideHas, terminalIgual: sameSize, esc: escCloses, fuera: outsideCloses, ajustes: handsOver }));
+
+  // --- Ctrl + rueda: un giro de 5 pasos se guarda una sola vez ---
+  const zoomFrom = app.settings.fontSize;
+  const writesBefore = app.settingsWrites;
+  const wheel = (deltaY) => document.getElementById('terminals').dispatchEvent(
+    new WheelEvent('wheel', { deltaY, ctrlKey: true, bubbles: true, cancelable: true }));
+  for (let i = 0; i < 5; i++) wheel(-100);
+  const labelNow = document.getElementById('font-size-label').textContent;
+  await sleep(400);
+  const zoomWrites = app.settingsWrites - writesBefore;
+  const zoomed = app.settings.fontSize;
+  for (let i = 0; i < 4; i++) wheel(10); // touchpad: cuatro toques chicos son un paso
+  await sleep(400);
+  const padOk = app.settings.fontSize === zoomed - 1;
+  add('Ctrl + rueda', zoomed === zoomFrom + 5 && zoomWrites === 1 && labelNow === String(zoomFrom + 5) && padOk,
+    'letra ' + zoomFrom + ' -> ' + zoomed + ' con ' + zoomWrites + ' guardado(s); touchpad ' + (padOk ? 'bien' : 'MAL'));
+  await app.setFontSize(zoomFrom);
+
+  // --- la fuente incluida esta cargada y es monoespaciada ---
+  const bundled = [...document.fonts].filter((f) => f.family.includes('JetBrains Mono') && f.status === 'loaded');
+  const ruler = document.createElement('canvas').getContext('2d');
+  const charWidths = ['400', '700'].flatMap((w) => {
+    ruler.font = w + ' 100px "JetBrains Mono"';
+    return [...'iWmñá0│─'].map((c) => Math.round(ruler.measureText(c).width * 10) / 10);
+  });
+  add('fuente incluida', bundled.length >= 4 && app.fonts.includes('JetBrains Mono') && new Set(charWidths.slice(0, 6)).size === 1,
+    bundled.length + ' archivos cargados, ancho de letra ' + [...new Set(charWidths)].join('/'));
+
   // --- iconos: cada boton de la barra lleva su SVG y el simbolo existe ---
   const toolbarBtns = [...document.querySelectorAll('#toolbar button:not([hidden]), #toolbar .tabs-scroll')]
     .filter((b) => !b.classList.contains('tab-close') && !b.classList.contains('text-btn') && !b.closest('#tabs'));
@@ -1367,7 +1436,7 @@ const SELFTEST_SCRIPT = String.raw`
   });
   const toolbarText = document.getElementById('toolbar').textContent;
   const emoji = /[☀-➿⬀-⯿]|[\uD83C-\uD83E][\uDC00-\uDFFF]/.test(toolbarText);
-  add('iconos de la barra', brokenIcons.length === 0 && !emoji && toolbarBtns.length >= 8,
+  add('iconos de la barra', brokenIcons.length === 0 && !emoji && toolbarBtns.length >= 4,
     brokenIcons.length ? 'sin icono: ' + brokenIcons.map((b) => b.id).join(', ')
       : emoji ? 'quedan emojis en la barra' : toolbarBtns.length + ' botones con su icono SVG, sin emojis');
 
@@ -1430,7 +1499,20 @@ async function maybeScreenshot(win) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   await shoot(target);
 
-  // Segunda toma: tema claro con el panel de ajustes abierto.
+  // Con ocho pestanas y el panel lateral abierto, que es el uso real.
+  await win.webContents.executeJavaScript(`(async () => {
+    const app = window.__adminTerm;
+    while (app.tabs.length < 8) await app.newTab();
+    app.activateTab(app.tabs[0]);
+  })()`);
+  await wait(1200);
+  await shoot(target.replace(/\.png$/i, '') + '-pestanas.png');
+  await win.webContents.executeJavaScript('window.__adminTerm.openSidePanel()');
+  await wait(500);
+  await shoot(target.replace(/\.png$/i, '') + '-panel.png');
+  await win.webContents.executeJavaScript('window.__adminTerm.closeSidePanel()');
+
+  // Ultima toma: tema claro con el panel de ajustes abierto.
   await win.webContents.executeJavaScript(
     "window.__adminTerm.patchSettings({ theme: 'claro' }).then(() => window.__adminTerm.openSettings())"
   );
@@ -1531,19 +1613,24 @@ function runSelfTest(win) {
       });
 
       // Migracion v1 -> v2: abrir como usuario normal, una sola vez.
+      // v2 -> v3: letra nueva, sin volver a avisar ni tocar lo demas.
       const m1 = migrateSettings({ autoElevate: true, fontSize: 13 });
       const m2 = migrateSettings({ fontSize: 13 });
       const m3 = migrateSettings({ autoElevate: false });
+      const m4 = migrateSettings({ settingsVersion: 2, autoElevate: true, fontFamily: 'Consolas', fontSize: 13, lineHeight: 1, theme: 'claro' });
+      const m5 = migrateSettings({ settingsVersion: 3, fontSize: 18 });
       const migrationOk = m1.autoElevate === false && m1.pendingNotice === 'normal-por-defecto' &&
-        m1.settingsVersion === SETTINGS_VERSION && m1.fontSize === 13 &&
+        m1.settingsVersion === SETTINGS_VERSION && m1.fontSize === DEFAULTS.fontSize &&
+        m4.fontFamily === 'JetBrains Mono' && m4.fontSize === 14 && m4.lineHeight === 1.2 && m4.theme === 'claro' &&
+        m4.autoElevate === true && !m4.pendingNotice && m5.fontSize === 18 &&
         m2.autoElevate === false && m2.pendingNotice === 'normal-por-defecto' &&
         m3.autoElevate === false && !m3.pendingNotice;
       result.checks.push({
         name: 'migracion de ajustes',
         ok: migrationOk,
         detail: migrationOk
-          ? 'v1 con admin -> usuario normal y aviso; quien ya lo tenia apagado no recibe aviso; el resto se conserva'
-          : JSON.stringify({ m1, m2, m3 }),
+          ? 'v1 con admin -> usuario normal y aviso; quien ya lo tenia apagado no recibe aviso; v2 -> letra nueva una sola vez; el resto se conserva'
+          : JSON.stringify({ m1, m2, m3, m4, m5 }),
       });
 
       const relaunch = buildRelaunchNormalCommand();

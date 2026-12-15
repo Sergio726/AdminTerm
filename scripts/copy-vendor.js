@@ -16,7 +16,18 @@ const FILES = [
   ['@xterm/addon-webgl/lib/addon-webgl.js', 'addon-webgl.js'],
 ];
 
-fs.mkdirSync(dest, { recursive: true });
+// JetBrains Mono (licencia OFL, que pide distribuirla con su texto). Solo los
+// grosores que ofrece Ajustes y los alfabetos latinos.
+const FONT_PKG = '@fontsource/jetbrains-mono';
+for (const weight of [300, 400, 500, 600, 700]) {
+  for (const subset of ['latin', 'latin-ext']) {
+    const file = `jetbrains-mono-${subset}-${weight}-normal.woff2`;
+    FILES.push([`${FONT_PKG}/files/${file}`, `fonts/${file}`]);
+  }
+}
+FILES.push([`${FONT_PKG}/LICENSE`, 'fonts/LICENSE-JetBrainsMono.txt']);
+
+fs.mkdirSync(path.join(dest, 'fonts'), { recursive: true });
 
 let copied = 0;
 const missing = [];
@@ -39,7 +50,7 @@ console.log(`[vendor] ${copied}/${FILES.length} archivos copiados en ${dest}`);
 // la pagina se carga desde file:// y ahi las referencias a un SVG externo no
 // son fiables; el script mete el sprite en linea al arrancar.
 const ICONS = [
-  'add', 'split-horizontal', 'split-vertical', 'attach', 'mic', 'mic-filled',
+  'add', 'menu', 'attach', 'mic', 'mic-filled',
   'history', 'question', 'settings-gear', 'chevron-left', 'chevron-right',
   'arrow-up', 'arrow-down', 'close', 'cloud-upload', 'color-mode',
 ];
