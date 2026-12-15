@@ -9,71 +9,91 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Sprite de iconos (Codicons): lo inserta vendor/icons.js antes que nada. -->
+  <script src="vendor/icons.js"></script>
 
   <header id="toolbar">
     <div id="tabs-strip">
-      <button id="tabs-prev" class="tabs-scroll" title="Pestanas anteriores" aria-label="Pestanas anteriores" hidden>&#8249;</button>
-      <div id="tabs" role="tablist" aria-label="Pestanas de terminal"></div>
-      <button id="tabs-next" class="tabs-scroll" title="Pestanas siguientes" aria-label="Pestanas siguientes" hidden>&#8250;</button>
+      <button id="tabs-prev" class="tabs-scroll" title="Pestañas anteriores" aria-label="Pestañas anteriores" hidden><svg class="ico" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+      <div id="tabs" role="tablist" aria-label="Pestañas de terminal"></div>
+      <button id="tabs-next" class="tabs-scroll" title="Pestañas siguientes" aria-label="Pestañas siguientes" hidden><svg class="ico" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
     </div>
-    <button id="btn-new-tab" class="icon-btn" title="Nueva pestana (Ctrl+Shift+T). Clic derecho: lista de pestanas abiertas" aria-label="Nueva pestana">+</button>
+    <button id="btn-new-tab" class="icon-btn" title="Nueva pestaña (Ctrl+Shift+T). Clic derecho: lista de pestañas abiertas" aria-label="Nueva pestaña"><svg class="ico" aria-hidden="true"><use href="#i-add"/></svg></button>
 
-    <div class="group" role="group" aria-label="Dividir">
-      <button id="btn-split-right" class="icon-btn" title="Dividir a la derecha (Alt+Shift++)" aria-label="Dividir a la derecha">&#9704;</button>
-      <button id="btn-split-down" class="icon-btn" title="Dividir abajo (Alt+Shift+-)" aria-label="Dividir abajo">&#11027;</button>
-    </div>
-
-    <div class="spacer"></div>
-
-    <select id="shell-select" title="Shell para las nuevas pestanas y paneles" aria-label="Shell"></select>
-
-    <div class="group" role="group" aria-label="Tamano de fuente">
-      <button id="btn-font-minus" class="icon-btn" title="Reducir fuente (Ctrl+-)" aria-label="Reducir fuente">A&minus;</button>
-      <span id="font-size-label" aria-live="polite">15</span>
-      <button id="btn-font-plus" class="icon-btn" title="Aumentar fuente (Ctrl++)" aria-label="Aumentar fuente">A+</button>
-    </div>
-
-    <button id="btn-files" class="icon-btn labeled" title="Insertar rutas de archivos (Ctrl+Shift+O). Tambien puedes arrastrar y soltar.">
-      <span class="ico">&#128206;</span><span class="lbl">Archivos</span>
+    <button id="btn-files" class="icon-btn" title="Insertar rutas de archivos (Ctrl+Shift+O). También puedes arrastrar y soltar." aria-label="Insertar archivos">
+      <svg class="ico" aria-hidden="true"><use href="#i-attach"/></svg>
     </button>
 
-    <button id="btn-mic" class="icon-btn labeled" title="Dictar por microfono (Ctrl+Shift+M)">
-      <span class="ico">&#127908;</span><span class="lbl">Micro</span>
+    <button id="btn-mic" class="icon-btn" title="Dictar por micrófono (Ctrl+Shift+M)" aria-label="Dictar por micrófono">
+      <svg class="ico ico-idle" aria-hidden="true"><use href="#i-mic"/></svg>
+      <svg class="ico ico-recording" aria-hidden="true"><use href="#i-mic-filled"/></svg>
     </button>
 
-    <button id="btn-recent" class="icon-btn" title="Proyectos recientes (Ctrl+Shift+R)" aria-label="Proyectos recientes">&#128337;</button>
-
-    <button id="btn-help" class="icon-btn" title="Ayuda: atajos y comandos de la shell (F1)" aria-label="Ayuda">?</button>
-
-    <button id="btn-settings" class="icon-btn" title="Ajustes (Ctrl+,)" aria-label="Ajustes">&#9881;</button>
+    <button id="btn-menu" class="icon-btn" title="Más opciones: tamaño de letra, shell, proyectos recientes, ayuda y ajustes" aria-label="Más opciones" aria-expanded="false" aria-controls="side-panel"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
   </header>
 
-  <main id="terminals"></main>
+  <div id="workspace">
+    <main id="terminals"></main>
 
-  <!-- Clic derecho en "+": todas las pestanas abiertas, aunque no quepan en la barra. -->
-  <div id="tab-menu" role="menu" aria-label="Pestanas abiertas" hidden></div>
+    <!-- Superpuesto al terminal a proposito: si le quitara ancho, Claude Code y
+         Codex tendrian que redibujar su pantalla cada vez que se abre. -->
+    <aside id="side-panel" tabindex="-1" aria-label="Más opciones" hidden>
+      <section>
+        <h3>Tamaño de letra</h3>
+        <div class="side-font" role="group" aria-label="Tamaño de letra">
+          <button id="btn-font-minus" class="icon-btn text-btn" title="Reducir letra (Ctrl+-)" aria-label="Reducir letra">A&minus;</button>
+          <span id="font-size-label" aria-live="polite"></span>
+          <button id="btn-font-plus" class="icon-btn text-btn" title="Aumentar letra (Ctrl++)" aria-label="Aumentar letra">A+</button>
+        </div>
+        <p class="hint">También con <kbd>Ctrl</kbd> + rueda del ratón sobre el terminal.</p>
+      </section>
+
+      <section>
+        <h3>Shell para pestañas nuevas</h3>
+        <select id="shell-select" aria-label="Shell para pestañas nuevas"></select>
+      </section>
+
+      <section>
+        <h3>Proyectos recientes</h3>
+        <div id="side-recent" class="recent-list"></div>
+        <button id="btn-recent" class="side-item" title="Proyectos recientes (Ctrl+Shift+R)"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>Ver todos</button>
+      </section>
+
+      <section class="side-foot">
+        <button id="btn-help" class="side-item" title="Ayuda: atajos y comandos de la shell (F1)"><svg class="ico" aria-hidden="true"><use href="#i-question"/></svg>Ayuda<kbd>F1</kbd></button>
+        <button id="btn-settings" class="side-item" title="Ajustes (Ctrl+,)"><svg class="ico" aria-hidden="true"><use href="#i-settings-gear"/></svg>Ajustes<kbd>Ctrl+,</kbd></button>
+      </section>
+    </aside>
+  </div>
+
+  <!-- Clic derecho en "+": todas las pestañas abiertas, aunque no quepan en la barra. -->
+  <div id="tab-menu" role="menu" aria-label="Pestañas abiertas" hidden></div>
 
   <div id="search-bar" hidden>
-    <input id="search-input" type="text" placeholder="Buscar en el terminal..." aria-label="Buscar" />
-    <button id="search-prev" class="icon-btn" title="Anterior (Shift+Enter)">&#8593;</button>
-    <button id="search-next" class="icon-btn" title="Siguiente (Enter)">&#8595;</button>
-    <button id="search-close" class="icon-btn" title="Cerrar (Esc)">&times;</button>
+    <input id="search-input" type="text" placeholder="Buscar en el terminal…" aria-label="Buscar" />
+    <button id="search-prev" class="icon-btn" title="Anterior (Shift+Enter)" aria-label="Anterior"><svg class="ico" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+    <button id="search-next" class="icon-btn" title="Siguiente (Enter)" aria-label="Siguiente"><svg class="ico" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+    <button id="search-close" class="icon-btn" title="Cerrar (Esc)" aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
 
   <footer id="statusbar">
     <span id="status-priv" class="badge">&nbsp;</span>
     <span id="status-shell" class="muted"></span>
+    <button id="status-cwd" class="status-link" hidden></button>
     <span class="spacer"></span>
     <span id="status-msg" class="muted"></span>
     <span id="status-mic" class="muted" hidden></span>
+    <button id="status-night" class="badge night" title="Modo noche activo. Clic o Ctrl+Shift+N para apagarlo hasta el próximo cambio de horario." hidden>
+      <svg class="ico" aria-hidden="true"><use href="#i-color-mode"/></svg>Modo noche
+    </button>
     <span id="status-versions" class="muted"></span>
   </footer>
 
   <div id="drop-overlay" hidden>
     <div class="drop-card">
-      <div class="drop-icon">&#128193;</div>
-      <div class="drop-title">Suelta los archivos aqui</div>
-      <div class="drop-sub">Se insertaran sus rutas completas en el panel activo</div>
+      <svg class="drop-icon" aria-hidden="true"><use href="#i-cloud-upload"/></svg>
+      <div class="drop-title">Suelta los archivos aquí</div>
+      <div class="drop-sub">Se insertarán sus rutas completas en el panel activo</div>
     </div>
   </div>
 
@@ -81,7 +101,7 @@
     <div class="mic-card">
       <div class="mic-pulse"></div>
       <div class="mic-title">Escuchando<span id="mic-timer"></span></div>
-      <div class="mic-sub">Pulsa el boton del microfono, Ctrl+Shift+M o Esc para terminar</div>
+      <div class="mic-sub">Pulsa el botón del micrófono, Ctrl+Shift+M o Esc para terminar</div>
       <button id="mic-stop" class="primary">Detener y transcribir</button>
       <button id="mic-cancel" class="ghost">Cancelar</button>
     </div>
@@ -92,7 +112,7 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <header class="modal-head">
         <h2 id="settings-title">Ajustes</h2>
-        <button id="settings-close" class="icon-btn" aria-label="Cerrar">&times;</button>
+        <button id="settings-close" class="icon-btn" aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </header>
 
       <div class="modal-body">
@@ -103,7 +123,7 @@
             <select id="set-fontFamily"></select>
           </label>
           <label class="row">
-            <span>Tamano</span>
+            <span>Tamaño</span>
             <input id="set-fontSize" type="number" min="8" max="40" step="1" />
           </label>
           <label class="row">
@@ -128,6 +148,7 @@
             <select id="set-theme">
               <option value="oscuro">Oscuro</option>
               <option value="oscuro-suave">Oscuro suave</option>
+              <option value="noche">Noche (cálido)</option>
               <option value="claro">Claro</option>
             </select>
           </label>
@@ -145,8 +166,55 @@
           </label>
           <label class="row check">
             <input id="set-highContrast" type="checkbox" />
-            <span>Forzar contraste minimo legible (AA)</span>
+            <span>Forzar contraste mínimo legible (AA)</span>
           </label>
+          <div class="row">
+            <span>Lectura cómoda</span>
+            <button id="btn-reset-reading" class="ghost small">Restablecer a tamaño 14 e interlineado 1.2</button>
+          </div>
+          <p class="hint">
+            Con más interlineado el texto respira mejor, pero entran menos líneas. Para
+            leer textos largos con comodidad prueba entre 1.3 y 1.4.
+          </p>
+        </section>
+
+        <section>
+          <h3>Modo noche</h3>
+          <label class="row check">
+            <input id="set-night-enabled" type="checkbox" />
+            <span>Activar automáticamente según el horario</span>
+          </label>
+          <label class="row">
+            <span>Desde</span>
+            <input id="set-night-start" type="time" />
+          </label>
+          <label class="row">
+            <span>Hasta</span>
+            <input id="set-night-end" type="time" />
+          </label>
+          <label class="row">
+            <span>Agrandar la letra (puntos)</span>
+            <input id="set-night-fontDelta" type="number" min="0" max="10" step="1" />
+          </label>
+          <label class="row">
+            <span>Interlineado</span>
+            <input id="set-night-lineHeight" type="number" min="1" max="2.5" step="0.05" />
+          </label>
+          <label class="row">
+            <span>Tema</span>
+            <select id="set-night-theme">
+              <option value="noche">Noche (cálido)</option>
+              <option value="oscuro-suave">Oscuro suave</option>
+              <option value="oscuro">Oscuro</option>
+              <option value="claro">Claro</option>
+            </select>
+          </label>
+          <p class="hint">
+            Dentro del horario se suman los puntos al tamaño de letra y se cambian el
+            interlineado y el tema, solo en el terminal. Tus ajustes no se modifican: al
+            terminar el horario todo vuelve a como estaba. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>
+            lo enciende o apaga a mano hasta el próximo cambio de horario.
+          </p>
         </section>
 
         <section>
@@ -163,67 +231,73 @@
             </span>
           </label>
           <label class="row">
-            <span>Historial (lineas)</span>
+            <span>Historial (líneas)</span>
             <input id="set-scrollback" type="number" min="1000" max="200000" step="1000" />
           </label>
           <label class="row check">
             <input id="set-autoElevate" type="checkbox" />
-            <span>Pedir permisos de administrador al abrir</span>
+            <span>Abrir siempre como administrador (pide UAC)</span>
           </label>
+          <p class="hint">
+            Como administrador Windows no permite arrastrar archivos desde el Explorador y
+            Codex se niega a funcionar. Para una tarea puntual es mejor el botón
+            «Reiniciar como admin» de la barra de estado.
+          </p>
           <label class="row check">
             <input id="set-confirmClose" type="checkbox" />
             <span>Confirmar antes de cerrar un panel activo</span>
           </label>
           <label class="row check">
             <input id="set-notifyWaiting" type="checkbox" />
-            <span>Avisar en la pestana cuando una CLI espera que confirmes algo</span>
+            <span>Avisar en la pestaña cuando una CLI espera que confirmes algo</span>
           </label>
           <p class="hint">
-            Si Claude Code, Codex u otra CLI se queda pidiendo permiso en una pestana
-            que no estas mirando, esa pestana se tine y parpadea hasta que la abras.
+            Si Claude Code, Codex u otra CLI se queda pidiendo permiso en una pestaña
+            que no estás mirando, esa pestaña se tiñe y parpadea hasta que la abras.
           </p>
         </section>
 
         <section>
-          <h3>Sesion y ventana</h3>
+          <h3>Sesión y ventana</h3>
           <label class="row check">
             <input id="set-restoreSession" type="checkbox" />
-            <span>Reabrir las pestanas y paneles de la ultima sesion</span>
+            <span>Reabrir las pestañas y paneles de la última sesión</span>
           </label>
           <label class="row check">
             <input id="set-rememberWindow" type="checkbox" />
-            <span>Recordar tamano y posicion de la ventana</span>
+            <span>Recordar tamaño y posición de la ventana</span>
           </label>
           <label class="row check">
             <input id="set-showRecentOnStart" type="checkbox" />
             <span>Mostrar los proyectos recientes al iniciar</span>
           </label>
           <p class="hint">
-            Cada shell anuncia en que carpeta esta (PowerShell, cmd y Git Bash). Con eso
-            AdminTerm recuerda en que proyectos has trabajado y reabre cada pestana en su
-            carpeta. La lista esta siempre en el boton &#128337; o con Ctrl+Shift+R.
+            Cada shell anuncia en qué carpeta está (PowerShell, cmd y Git Bash). Con eso
+            AdminTerm recuerda en qué proyectos has trabajado, reabre cada pestaña en su
+            carpeta y la muestra en la barra de estado. La lista está siempre en el panel
+            «Más opciones» o con Ctrl+Shift+R.
           </p>
           <label class="row check">
             <input id="set-globalHotkeyEnabled" type="checkbox" />
             <span>Atajo global para mostrar/ocultar AdminTerm</span>
           </label>
           <label class="row">
-            <span>Combinacion</span>
+            <span>Combinación</span>
             <span class="inline">
               <input id="set-globalHotkey" type="text" spellcheck="false" placeholder="Control+Alt+T" />
               <button id="btn-hotkey-apply" class="ghost small">Aplicar</button>
             </span>
           </label>
           <p class="hint">
-            Funciona aunque AdminTerm este en segundo plano. Ejemplos validos:
+            Funciona aunque AdminTerm esté en segundo plano. Ejemplos válidos:
             <code>Control+Alt+T</code>, <code>Super+Grave</code>, <code>Control+Shift+Space</code>.
           </p>
         </section>
 
         <section>
-          <h3>Microfono (dictado)</h3>
+          <h3>Micrófono (dictado)</h3>
           <p class="hint">
-            El audio se graba localmente y se envia al endpoint de transcripcion que configures.
+            El audio se graba localmente y se envía al endpoint de transcripción que configures.
             El texto resultante se escribe en el panel activo.
           </p>
           <label class="row">
@@ -256,7 +330,7 @@
             <input id="set-stt-language" type="text" spellcheck="false" placeholder="es" />
           </label>
           <label class="row">
-            <span>Microfono</span>
+            <span>Micrófono</span>
             <span class="inline">
               <select id="set-stt-device"></select>
               <button id="btn-mic-perm" class="ghost small">Permitir</button>
@@ -264,11 +338,11 @@
           </label>
           <label class="row check">
             <input id="set-stt-autoSend" type="checkbox" />
-            <span>Enviar automaticamente (Enter) tras transcribir</span>
+            <span>Enviar automáticamente (Enter) tras transcribir</span>
           </label>
           <label class="row check">
             <input id="set-stt-autoStartLocal" type="checkbox" />
-            <span>Arrancar el servidor local automaticamente al dictar</span>
+            <span>Arrancar el servidor local automáticamente al dictar</span>
           </label>
           <label class="row">
             <span>Ruta de Python</span>
@@ -278,12 +352,12 @@
             Con el proveedor <strong>Servidor local</strong> no hace falta API key: AdminTerm
             levanta Whisper en tu equipo la primera vez que dictas y lo cierra al salir.
             Requiere Python con <code>faster-whisper</code>, <code>fastapi</code> y
-            <code>uvicorn</code>. El campo "Modelo" acepta <code>base</code> (mas rapido)
-            o <code>small</code> (mas preciso).
+            <code>uvicorn</code>. El campo «Modelo» acepta <code>base</code> (más rápido)
+            o <code>small</code> (más preciso).
           </p>
           <p class="hint">
-            "Probar" envia un audio de un segundo generado al vuelo para comprobar
-            endpoint y credenciales, sin usar el microfono.
+            «Probar» envía un audio de un segundo generado al vuelo para comprobar
+            endpoint y credenciales, sin usar el micrófono.
           </p>
         </section>
 
@@ -291,19 +365,20 @@
           <h3>Atajos</h3>
           <ul class="shortcuts">
             <li><kbd>F1</kbd> ayuda: atajos y comandos de la shell</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> nueva pestana</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> nueva pestaña</li>
             <li><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>+</kbd> / <kbd>-</kbd> dividir a la derecha / abajo</li>
             <li><kbd>Alt</kbd>+<kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> moverse entre paneles</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> cerrar el panel activo</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>1..9</kbd> cambiar de pestana</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>1..9</kbd> cambiar de pestaña</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> proyectos recientes</li>
             <li><kbd>Ctrl</kbd>+<kbd>V</kbd> o <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> pegar</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> copiar</li>
             <li><kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Supr</kbd> cortar o borrar lo seleccionado</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> buscar</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> microfono</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> micrófono</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> insertar archivos</li>
-            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> tamano de fuente</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> modo noche</li>
+            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> o <kbd>Ctrl</kbd> + rueda: tamaño de letra</li>
           </ul>
           <p class="hint" id="paths-hint"></p>
         </section>
@@ -322,7 +397,7 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <header class="modal-head">
         <h2 id="help-title">Ayuda</h2>
-        <button id="help-close" class="icon-btn" aria-label="Cerrar">&times;</button>
+        <button id="help-close" class="icon-btn" aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </header>
 
       <div class="modal-body">
@@ -339,32 +414,44 @@
         <section>
           <h3>Atajos de AdminTerm</h3>
           <ul class="shortcuts">
-            <li><kbd>F1</kbd> esta ayuda (tambien <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>)</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> nueva pestana</li>
+            <li><kbd>F1</kbd> esta ayuda (también <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>)</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> nueva pestaña</li>
             <li><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>+</kbd> / <kbd>-</kbd> dividir a la derecha / abajo</li>
             <li><kbd>Alt</kbd>+<kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> moverse entre paneles</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> cerrar el panel activo (o la pestana si es el ultimo)</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>1..9</kbd> cambiar de pestana</li>
-            <li>Clic derecho en <kbd>+</kbd>: lista de todas las pestanas abiertas, aunque no quepan en la barra</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> proyectos recientes (abrir una pestana en esa carpeta)</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> cerrar el panel activo (o la pestaña si es el último)</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>1..9</kbd> cambiar de pestaña</li>
+            <li>Clic derecho en <kbd>+</kbd>: lista de todas las pestañas abiertas, aunque no quepan en la barra</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> proyectos recientes (abrir una pestaña en esa carpeta)</li>
             <li><kbd>Ctrl</kbd>+<kbd>V</kbd> o <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> pegar</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> copiar (<kbd>Ctrl</kbd>+<kbd>C</kbd> queda libre para las CLI)</li>
-            <li><kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Supr</kbd> cortar o borrar lo seleccionado con el raton, en la linea que escribes</li>
+            <li><kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Supr</kbd> cortar o borrar lo seleccionado con el ratón, en la línea que escribes</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> buscar en el historial</li>
-            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> dictar por microfono</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> dictar por micrófono</li>
             <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> insertar rutas de archivos</li>
-            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> tamano de fuente</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> encender o apagar el modo noche</li>
+            <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> o <kbd>Ctrl</kbd> + rueda: tamaño de letra</li>
             <li><kbd>Ctrl</kbd>+<kbd>,</kbd> ajustes</li>
-            <li>Clic derecho: copia la seleccion, o pega si no hay nada seleccionado</li>
+            <li>Clic derecho: copia la selección, o pega si no hay nada seleccionado</li>
+            <li>Clic en la carpeta de la barra de estado: copia su ruta</li>
           </ul>
         </section>
 
         <section>
-          <h3>Avisos de las pestanas</h3>
+          <h3>Administrador o usuario normal</h3>
           <p class="hint">
-            Cuando una CLI (Claude Code, Codex...) se queda esperando que confirmes
-            algo en una pestana que no estas mirando, esa pestana se tine y parpadea.
-            El aviso se apaga solo al abrir la pestana. Se puede desactivar en
+            AdminTerm abre como usuario normal: así puedes arrastrar archivos desde el
+            Explorador y usar Codex. Si necesitas permisos de administrador, usa
+            «Reiniciar como admin» en la barra de estado; para volver, «Reiniciar como
+            usuario normal». En los dos casos se reabren las mismas pestañas.
+          </p>
+        </section>
+
+        <section>
+          <h3>Avisos de las pestañas</h3>
+          <p class="hint">
+            Cuando una CLI (Claude Code, Codex…) se queda esperando que confirmes
+            algo en una pestaña que no estás mirando, esa pestaña se tiñe y parpadea.
+            El aviso se apaga solo al abrir la pestaña. Se puede desactivar en
             Ajustes &rarr; Terminal.
           </p>
         </section>
@@ -382,13 +469,13 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="recent-title">
       <header class="modal-head">
         <h2 id="recent-title">Proyectos recientes</h2>
-        <button id="recent-close" class="icon-btn" aria-label="Cerrar">&times;</button>
+        <button id="recent-close" class="icon-btn" aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
       </header>
 
       <div class="modal-body">
         <p class="hint">
-          Carpetas en las que has trabajado, la mas reciente primero. Pulsa una para abrir
-          una pestana nueva en esa carpeta. Con <kbd>Esc</kbd> sigues donde estabas.
+          Carpetas en las que has trabajado, la más reciente primero. Pulsa una para abrir
+          una pestaña nueva en esa carpeta. Con <kbd>Esc</kbd> sigues donde estabas.
         </p>
         <div id="recent-list" class="recent-list"></div>
       </div>
@@ -399,7 +486,7 @@
           <span>Mostrar al iniciar</span>
         </label>
         <span class="spacer"></span>
-        <button id="recent-pick" class="ghost">Elegir carpeta...</button>
+        <button id="recent-pick" class="ghost">Elegir carpeta…</button>
         <button id="recent-done" class="primary">Cerrar</button>
       </footer>
     </div>

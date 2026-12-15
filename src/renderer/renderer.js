@@ -34,10 +34,30 @@ const THEMES = {
     brightBlack: '#4b535e', brightRed: '#cf2020', brightGreen: '#16803a', brightYellow: '#8f6100',
     brightBlue: '#0d63cf', brightMagenta: '#8250df', brightCyan: '#0e7fa5', brightWhite: '#24292f',
   },
+  // Para leer de noche: fondo calido, texto crema sin blanco puro y azules
+  // desaturados. El contraste AA lo sigue garantizando minimumContrastRatio.
+  noche: {
+    background: '#1b1814', foreground: '#e8dcc8',
+    cursor: '#f0b35a', cursorAccent: '#1b1814',
+    selectionBackground: '#4a3f33', selectionForeground: '#fff6e8',
+    black: '#4a433a', red: '#f08c7a', green: '#a9c98a', yellow: '#e8c27a',
+    blue: '#8fb0d9', magenta: '#d4a5c9', cyan: '#8cc4b8', white: '#e8dcc8',
+    brightBlack: '#8a7f70', brightRed: '#f5a898', brightGreen: '#bfd9a3', brightYellow: '#f0d39a',
+    brightBlue: '#a9c3e3', brightMagenta: '#e0bcd8', brightCyan: '#a6d4ca', brightWhite: '#f6eedf',
+  },
 };
 
+/** Tema de la interfaz (barras, ajustes) que acompana a cada tema del terminal. */
+const UI_THEME = { oscuro: 'oscuro', 'oscuro-suave': 'oscuro', claro: 'claro', noche: 'noche' };
+
+/** Fuente incluida en la app (vendor/fonts): esta aunque Windows no la tenga. */
+const BUNDLED_FONT = 'JetBrains Mono';
+/** Lectura por defecto: la usan Ctrl+0 y el boton de Ajustes (ver DEFAULTS en main.js). */
+const READING = { fontSize: 14, lineHeight: 1.2 };
+const SIDE_RECENT = 6;
+
 const FONT_CANDIDATES = [
-  'Cascadia Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Hack',
+  BUNDLED_FONT, 'Cascadia Mono', 'Cascadia Code', 'Fira Code', 'Hack',
   'IBM Plex Mono', 'Source Code Pro', 'DejaVu Sans Mono', 'Consolas',
   'Lucida Console', 'Courier New',
 ];
@@ -71,11 +91,13 @@ const els = {
   tabs: $('tabs'), tabsStrip: $('tabs-strip'), tabsPrev: $('tabs-prev'), tabsNext: $('tabs-next'),
   tabMenu: $('tab-menu'), terminals: $('terminals'), shellSelect: $('shell-select'),
   fontLabel: $('font-size-label'), statusPriv: $('status-priv'), statusShell: $('status-shell'),
+  statusCwd: $('status-cwd'), statusNight: $('status-night'),
   statusMsg: $('status-msg'), statusMic: $('status-mic'), statusVersions: $('status-versions'),
   dropOverlay: $('drop-overlay'), micOverlay: $('mic-overlay'), micTimer: $('mic-timer'),
   btnMic: $('btn-mic'), modal: $('settings-modal'), toast: $('toast'),
   searchBar: $('search-bar'), searchInput: $('search-input'),
   helpModal: $('help-modal'), recentModal: $('recent-modal'), recentList: $('recent-list'),
+  sidePanel: $('side-panel'), sideRecent: $('side-recent'), btnMenu: $('btn-menu'),
 };
 
 /** El panel que recibe teclado, archivos y dictado. */
@@ -102,6 +124,18 @@ function toast(message, kind = '', action = null) {
   els.toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, action ? 12000 : 5000);
+}
+
+/** Icono del sprite de Codicons (vendor/icons.js) como elemento SVG. */
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'ico');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(NS, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.appendChild(use);
+  return svg;
 }
 
 function hideToast() {
@@ -135,6 +169,20 @@ function detectFonts(names) {
   });
 }
 
+/**
+ * Deja lista la fuente incluida antes de que xterm mida el ancho de la letra:
+ * si midiera con la de reserva, las columnas saldrian mal. Solo lee los
+ * grosores en uso; el texto de muestra incluye un caracter de latin-ext.
+ */
+async function loadBundledFont(weight) {
+  const weights = new Set(['400', '700', String(weight || 400)]);
+  try {
+    await Promise.all([...weights].map((w) => document.fonts.load(`${w} 16px "${BUNDLED_FONT}"`, 'Añő')));
+  } catch (err) {
+    console.warn('no se pudo cargar la fuente incluida:', err.message);
+  }
+}
+
 function fontStack(primary) {
   const stack = [primary, 'Cascadia Mono', 'Consolas', 'Courier New', 'monospace'];
   return stack
@@ -163,19 +211,84 @@ function quotePath(p) {
 // Terminales
 // ---------------------------------------------------------------------------
 
+// --- modo noche ---------------------------------------------------------------
+//
+// Es una capa encima de los ajustes: no se guarda nada al entrar o salir, asi
+// que al acabar el horario se vuelve exactamente a lo que habia. A-/A+ siguen
+// moviendo el tamano base.
+
+/** "HH:MM" -> minutos desde medianoche, o NaN si no es valido. */
+function parseHour(text) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(text || '').trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return NaN;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/** True si `date` cae dentro del horario [start, end). Cruza la medianoche si end < start. */
+function isNightNow(date, start, end) {
+  const s = parseHour(start);
+  const e = parseHour(end);
+  if (Number.isNaN(s) || Number.isNaN(e) || s === e) return false;
+  const now = date.getHours() * 60 + date.getMinutes();
+  return s < e ? now >= s && now < e : now >= s || now < e;
+}
+
+// Encendido o apagado a mano: dura hasta el siguiente cambio de horario.
+let nightOverride = null; // { value, scheduled }
+let nightActiveNow = false;
+
+function nightScheduled() {
+  const nm = settings.nightMode || {};
+  return !!nm.enabled && isNightNow(new Date(), nm.start, nm.end);
+}
+
+function computeNight() {
+  const scheduled = nightScheduled();
+  if (nightOverride && nightOverride.scheduled !== scheduled) nightOverride = null;
+  return nightOverride ? nightOverride.value : scheduled;
+}
+
+/** Ajustes que se ven de verdad: los guardados mas el modo noche si toca. */
+function effectiveSettings() {
+  if (!nightActiveNow) return settings;
+  const nm = settings.nightMode || {};
+  return {
+    ...settings,
+    fontSize: Math.min(40, settings.fontSize + (Number(nm.fontDelta) || 0)),
+    lineHeight: Number(nm.lineHeight) || settings.lineHeight,
+    theme: THEMES[nm.theme] ? nm.theme : settings.theme,
+  };
+}
+
+function toggleNight() {
+  nightOverride = { value: !nightActiveNow, scheduled: nightScheduled() };
+  refreshNight(true);
+  toast(nightActiveNow ? 'Modo noche activado hasta el próximo cambio de horario.'
+    : 'Modo noche desactivado hasta el próximo cambio de horario.', 'ok');
+}
+
+/** Recalcula el modo noche y repinta si cambio (o si `force`). */
+function refreshNight(force = false) {
+  const next = computeNight();
+  if (next === nightActiveNow && !force) return;
+  nightActiveNow = next;
+  applySettings();
+}
+
 function termOptions() {
   const winBuild = info && info.winBuild ? info.winBuild : undefined;
+  const eff = effectiveSettings();
   const opts = {
     fontFamily: fontStack(settings.fontFamily),
-    fontSize: settings.fontSize,
-    lineHeight: settings.lineHeight,
+    fontSize: eff.fontSize,
+    lineHeight: eff.lineHeight,
     letterSpacing: settings.letterSpacing,
     fontWeight: String(settings.fontWeight || 400),
     fontWeightBold: '700',
     cursorStyle: settings.cursorStyle,
     cursorBlink: !!settings.cursorBlink,
     scrollback: settings.scrollback,
-    theme: THEMES[settings.theme] || THEMES.oscuro,
+    theme: THEMES[eff.theme] || THEMES.oscuro,
     minimumContrastRatio: settings.highContrast ? 4.5 : 1,
     drawBoldTextInBrightColors: true,
     allowProposedApi: true,
@@ -202,7 +315,7 @@ function createTabElement(tab) {
   const dot = document.createElement('span');
   dot.className = 'tab-dot';
   dot.textContent = '●';
-  dot.title = 'Esta pestana espera que confirmes algo';
+  dot.title = 'Esta pestaña espera que confirmes algo';
   dot.hidden = true;
   el.appendChild(dot);
 
@@ -212,8 +325,9 @@ function createTabElement(tab) {
 
   const close = document.createElement('button');
   close.className = 'tab-close';
-  close.textContent = '×';
-  close.title = 'Cerrar pestana';
+  close.appendChild(icon('close'));
+  close.setAttribute('aria-label', 'Cerrar pestaña');
+  close.title = 'Cerrar pestaña';
   close.addEventListener('click', (e) => {
     e.stopPropagation();
     closeTab(tab);
@@ -243,8 +357,9 @@ function renderTabs() {
     const label = tab.panes.length > 1 ? `${tab.title} (${tab.panes.length})` : tab.title;
     if (tab.titleEl.textContent !== label) tab.titleEl.textContent = label;
 
-    // Al pasar el raton se ve en que carpeta trabaja la pestana.
-    const tip = tab.cwd || '';
+    // Encogida, la pestana corta el titulo: al pasar el raton se ve entero,
+    // con la carpeta en la que trabaja.
+    const tip = [label, tab.cwd].filter(Boolean).join('\n');
     if (tab.el.title !== tip) tab.el.title = tip;
   }
 
@@ -312,7 +427,7 @@ function openTabMenu(anchor) {
 
   const head = document.createElement('div');
   head.className = 'tab-menu-head';
-  head.textContent = `Pestanas abiertas (${tabs.length})`;
+  head.textContent = `Pestañas abiertas (${tabs.length})`;
   menu.appendChild(head);
 
   tabs.forEach((tab, i) => {
@@ -361,21 +476,52 @@ document.addEventListener('mousedown', (e) => {
 window.addEventListener('blur', closeTabMenu);
 window.addEventListener('resize', closeTabMenu);
 
+/** Guarda ya la disposicion: la ventana que sustituye a esta la reabrira. */
+async function saveSessionNow() {
+  clearTimeout(sessionSaveTimer);
+  if (info && info.selftest) return;
+  settings = await api.setSettings({ session: layoutSnapshot() });
+}
+
+async function switchPrivileges(toAdmin) {
+  await saveSessionNow();
+  const res = toAdmin ? await api.relaunchElevated() : await api.relaunchNormal();
+  if (!res.ok) toast(res.error, 'error');
+  else flashStatus(toAdmin ? 'Abriendo como administrador…' : 'Abriendo como usuario normal…', 4000);
+}
+
+/** Ruta corta para la barra de estado: ~ en vez de la carpeta de usuario y el medio recortado. */
+function shortPath(p) {
+  if (!p) return '';
+  let out = p;
+  if (info && info.home && out.toLowerCase().startsWith(info.home.toLowerCase())) {
+    out = '~' + out.slice(info.home.length);
+  }
+  const parts = out.split('\\').filter(Boolean);
+  if (out.length > 48 && parts.length > 3) out = `${parts[0]}\\…\\${parts.slice(-2).join('\\')}`;
+  return out;
+}
+
 function updateStatus() {
   if (!info) return;
   els.statusPriv.className = 'badge ' + (info.elevated ? 'admin' : 'user');
   els.statusPriv.textContent = info.elevated ? 'Administrador' : 'Usuario normal';
-  if (!info.elevated) {
-    const btn = document.createElement('button');
-    btn.textContent = 'Reiniciar como admin';
-    btn.addEventListener('click', async () => {
-      const res = await api.relaunchElevated();
-      if (!res.ok) toast(res.error, 'error');
-    });
-    els.statusPriv.appendChild(btn);
-  }
+  const btn = document.createElement('button');
+  btn.textContent = info.elevated ? 'Reiniciar como usuario normal' : 'Reiniciar como admin';
+  btn.title = info.elevated
+    ? 'Como usuario normal funcionan arrastrar archivos y Codex. Se reabren las mismas pestañas.'
+    : 'Pide permisos de administrador (UAC) solo para esta vez. Se reabren las mismas pestañas.';
+  btn.addEventListener('click', () => switchPrivileges(!info.elevated));
+  els.statusPriv.appendChild(btn);
 
   const pane = activePane();
+  const cwd = pane && pane.cwdFromShell ? pane.cwd : '';
+  els.statusCwd.hidden = !cwd;
+  els.statusCwd.textContent = shortPath(cwd);
+  els.statusCwd.title = cwd ? `${cwd}\nClic para copiar la ruta` : '';
+  els.statusCwd.dataset.path = cwd;
+
+  els.statusNight.hidden = !nightActiveNow;
   const shellKey = pane ? pane.shellKey : settings.shell;
   const shellLabel = (info.shells.find((s) => s.key === shellKey) || {}).label || '';
   const size = pane ? `  ·  ${pane.term.cols}x${pane.term.rows}` : '';
@@ -383,7 +529,12 @@ function updateStatus() {
     ? `  ·  panel ${activeTab.panes.indexOf(pane) + 1}/${activeTab.panes.length}`
     : '';
   els.statusShell.textContent = shellLabel + size + panes;
-  els.fontLabel.textContent = String(settings.fontSize);
+  const eff = effectiveSettings();
+  const pendingZoom = zoomTarget === null ? 0 : zoomTarget - settings.fontSize;
+  els.fontLabel.textContent = String(Math.min(40, eff.fontSize + pendingZoom));
+  els.fontLabel.title = eff.fontSize !== settings.fontSize
+    ? `Tamaño ${settings.fontSize} + ${eff.fontSize - settings.fontSize} del modo noche`
+    : `Tamaño ${settings.fontSize}`;
   els.statusVersions.textContent = `AdminTerm ${info.version}  ·  Electron ${info.electron}`;
 }
 
@@ -391,7 +542,14 @@ function fitPane(pane) {
   if (!pane || pane.el.offsetParent === null) return;
   try {
     pane.fit.fit();
-    api.ptyResize(pane.id, pane.term.cols, pane.term.rows);
+    // Solo se avisa a la pseudoconsola si el tamano cambio de verdad: cada
+    // aviso obliga a Claude Code o Codex a redibujar toda la pantalla, y el
+    // ResizeObserver dispara muchas veces con el mismo tamano.
+    const size = `${pane.term.cols}x${pane.term.rows}`;
+    if (size !== pane.ptySize) {
+      pane.ptySize = size;
+      api.ptyResize(pane.id, pane.term.cols, pane.term.rows);
+    }
   } catch {
     /* el panel aun no tiene tamano */
   }
@@ -541,7 +699,7 @@ async function createPane(tab, shellKey, cwd) {
   if (!res || !res.ok) {
     el.remove();
     term.dispose();
-    lastPaneError = res && res.error ? res.error : 'respuesta vacia de pty:create';
+    lastPaneError = res && res.error ? res.error : 'respuesta vacía de pty:create';
     toast(`No se pudo abrir la terminal: ${lastPaneError}`, 'error');
     return null;
   }
@@ -551,6 +709,8 @@ async function createPane(tab, shellKey, cwd) {
     shellKey: res.shellKey, title: res.label, dead: false, flex: 1,
     // Carpeta en la que arranco y en la que esta ahora (la anuncia la shell).
     startCwd: normalizeCwd(res.cwd), cwd: normalizeCwd(res.cwd), cwdFromShell: false,
+    // Ultimo tamano enviado a la pseudoconsola (ver fitPane).
+    ptySize: `${term.cols}x${term.rows}`,
     // Un panel "intacto" (sin teclear ni moverse) se puede sustituir sin perder nada.
     touched: false,
   };
@@ -640,14 +800,14 @@ async function splitActive(direction) {
 
   if (activeTab.panes.length > 1 && activeTab.direction !== direction) {
     toast(
-      `Esta pestana ya esta dividida en ${activeTab.direction === 'row' ? 'columnas' : 'filas'}. ` +
-        'Los paneles anidados no estan soportados: usa una pestana nueva.',
+      `Esta pestaña ya está dividida en ${activeTab.direction === 'row' ? 'columnas' : 'filas'}. ` +
+        'Los paneles anidados no están soportados: usa una pestaña nueva.',
       'error'
     );
     return null;
   }
   if (activeTab.panes.length >= 4) {
-    toast('Maximo 4 paneles por pestana.', 'error');
+    toast('Máximo 4 paneles por pestaña.', 'error');
     return null;
   }
 
@@ -721,7 +881,7 @@ function confirmClose(target, run) {
   if (target.pendingClose) return true;
   target.pendingClose = true;
   setTimeout(() => (target.pendingClose = false), 3000);
-  toast(`Repite la accion para cerrar "${target.title}" (la sesion sigue viva).`, '', {
+  toast(`Repite la acción para cerrar "${target.title}" (la sesión sigue viva).`, '', {
     label: 'Cerrar ahora',
     run,
   });
@@ -874,7 +1034,7 @@ api.onPtyExit(({ id, exitCode }) => {
   if (!pane) return;
   pane.dead = true;
   pane.term.write(
-    `\r\n\x1b[38;5;244m[proceso finalizado - codigo ${exitCode}. Ctrl+Shift+W para cerrar el panel]\x1b[0m\r\n`
+    `\r\n\x1b[38;5;244m[proceso finalizado - código ${exitCode}. Ctrl+Shift+W para cerrar el panel]\x1b[0m\r\n`
   );
   renderTabs();
 });
@@ -997,6 +1157,7 @@ function setPaneCwd(pane, raw) {
     renderTabs();
     scheduleSessionSave();
   }
+  if (pane === activePane()) updateStatus();
   noteProject(cwd);
 }
 
@@ -1019,6 +1180,7 @@ function removeRecent(p) {
   recentProjects.splice(i, 1);
   scheduleRecentSave();
   if (!els.recentModal.hidden) fillRecentList();
+  if (!els.sidePanel.hidden) fillRecentList(els.sideRecent, SIDE_RECENT);
 }
 
 function scheduleRecentSave() {
@@ -1040,31 +1202,31 @@ function relativeTime(iso) {
   if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
   const days = Math.round(s / 86400);
   if (days <= 1) return 'ayer';
-  if (days < 30) return `hace ${days} dias`;
+  if (days < 30) return `hace ${days} días`;
   const months = Math.round(days / 30);
   return months <= 1 ? 'hace 1 mes' : `hace ${months} meses`;
 }
 
-function fillRecentList() {
-  const host = els.recentList;
+/** Rellena la ventana de recientes o, con `limit`, la lista corta del panel lateral. */
+function fillRecentList(host = els.recentList, limit = Infinity) {
   host.textContent = '';
 
   if (!recentProjects.length) {
     const empty = document.createElement('div');
     empty.className = 'recent-empty';
-    empty.textContent = 'Todavia no hay proyectos: en cuanto trabajes en una carpeta aparecera aqui.';
+    empty.textContent = 'Todavía no hay proyectos: en cuanto trabajes en una carpeta aparecerá aquí.';
     host.appendChild(empty);
     return;
   }
 
-  for (const entry of recentProjects) {
+  for (const entry of recentProjects.slice(0, limit)) {
     // Un div con role=button y no un <button>: dentro va el boton de quitar,
     // y un boton dentro de otro no es HTML valido.
     const row = document.createElement('div');
     row.className = 'recent-row';
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
-    row.title = `Abrir una pestana en ${entry.path}`;
+    row.title = `Abrir una pestaña en ${entry.path}`;
 
     const name = document.createElement('span');
     name.className = 'recent-name';
@@ -1081,7 +1243,7 @@ function fillRecentList() {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'recent-remove';
-    remove.textContent = '×';
+    remove.appendChild(icon('close'));
     remove.title = 'Quitar de la lista';
     remove.setAttribute('aria-label', `Quitar ${entry.path} de la lista`);
     remove.addEventListener('click', (e) => {
@@ -1109,6 +1271,7 @@ function fillRecentList() {
  */
 async function openProject(p) {
   closeRecent();
+  closeSidePanel();
   const spare = tabs.filter((t) => t.panes.length === 1 && !t.panes[0].touched && !t.panes[0].dead);
   const onlySpare = spare.length === tabs.length;
   const tab = await newTab(settings.shell, p);
@@ -1120,6 +1283,7 @@ async function openProject(p) {
 
 function openRecent() {
   closeTabMenu();
+  closeSidePanel();
   fillRecentList();
   $('recent-show-on-start').checked = !!settings.showRecentOnStart;
   els.recentModal.hidden = false;
@@ -1138,6 +1302,38 @@ function toggleRecent() {
   if (els.recentModal.hidden) openRecent();
   else closeRecent();
 }
+
+// --- panel lateral "Mas opciones" -------------------------------------------
+
+function openSidePanel() {
+  closeTabMenu();
+  fillRecentList(els.sideRecent, SIDE_RECENT);
+  els.sidePanel.hidden = false;
+  els.btnMenu.setAttribute('aria-expanded', 'true');
+  els.sidePanel.focus();
+}
+
+function closeSidePanel() {
+  if (els.sidePanel.hidden) return;
+  // Solo se devuelve el foco si lo tenia el panel: con un clic fuera, el foco
+  // ya va camino de lo que se haya pulsado.
+  const hadFocus = els.sidePanel.contains(document.activeElement);
+  els.sidePanel.hidden = true;
+  els.btnMenu.setAttribute('aria-expanded', 'false');
+  const pane = activePane();
+  if (hadFocus && pane) pane.term.focus();
+}
+
+function toggleSidePanel() {
+  if (els.sidePanel.hidden) openSidePanel();
+  else closeSidePanel();
+}
+
+// En captura: el terminal se queda con el mousedown y no lo deja subir.
+document.addEventListener('mousedown', (e) => {
+  if (els.sidePanel.hidden || els.sidePanel.contains(e.target) || els.btnMenu.contains(e.target)) return;
+  closeSidePanel();
+}, true);
 
 async function pickProjectFolder() {
   const dirs = await api.pickFolder();
@@ -1221,8 +1417,8 @@ function cutSelection(pane, cut) {
 
   if (!editable) {
     term.clearSelection();
-    flashStatus(cut ? 'Copiado: borrar solo funciona en la linea que escribes'
-      : 'Borrar solo funciona en la linea que escribes', 2600);
+    flashStatus(cut ? 'Copiado: borrar solo funciona en la línea que escribes'
+      : 'Borrar solo funciona en la línea que escribes', 2600);
     return false;
   }
 
@@ -1276,7 +1472,7 @@ window.addEventListener('drop', (e) => {
   els.dropOverlay.hidden = true;
   const paths = [...(e.dataTransfer.files || [])].map((f) => api.pathForFile(f)).filter(Boolean);
   if (paths.length) insertPaths(paths);
-  else toast('No se pudo leer la ruta de lo soltado. Usa el boton Archivos.', 'error');
+  else toast('No se pudo leer la ruta de lo soltado. Usa el botón Archivos.', 'error');
 });
 
 // ---------------------------------------------------------------------------
@@ -1318,7 +1514,7 @@ function sttNeedsKey() {
 async function startMic() {
   if (mic.recorder) return;
   if (!settings.stt.apiKey && sttNeedsKey()) {
-    toast('Configura una API key de transcripcion en Ajustes para dictar.', 'error', {
+    toast('Configura una API key de transcripción en Ajustes para dictar.', 'error', {
       label: 'Abrir ajustes',
       run: openSettings,
     });
@@ -1332,7 +1528,7 @@ async function startMic() {
     };
     mic.stream = await navigator.mediaDevices.getUserMedia(constraints);
   } catch (err) {
-    toast(`No se pudo abrir el microfono: ${err.message}`, 'error');
+    toast(`No se pudo abrir el micrófono: ${err.message}`, 'error');
     return;
   }
 
@@ -1382,7 +1578,7 @@ async function onMicStop() {
 
   const blob = new Blob(chunks, { type });
   if (blob.size < 1200) {
-    toast('Grabacion demasiado corta.', 'error');
+    toast('Grabación demasiado corta.', 'error');
     return;
   }
 
@@ -1396,12 +1592,12 @@ async function onMicStop() {
     if (res.code === 'NO_KEY' || res.code === 'LOCAL_SERVER') {
       toast(res.error, 'error', { label: 'Abrir ajustes', run: openSettings });
     } else {
-      toast(`Transcripcion fallida. ${res.error}`, 'error');
+      toast(`Transcripción fallida. ${res.error}`, 'error');
     }
     return;
   }
   if (!res.text) {
-    toast('No se detecto voz en la grabacion.', 'error');
+    toast('No se detectó voz en la grabación.', 'error');
     return;
   }
   const pane = activePane();
@@ -1427,7 +1623,7 @@ async function refreshMicDevices() {
   for (const d of devices) {
     const opt = document.createElement('option');
     opt.value = d.deviceId;
-    opt.textContent = d.label || `Microfono ${select.length}`;
+    opt.textContent = d.label || `Micrófono ${select.length}`;
     select.appendChild(opt);
   }
   select.value = settings.stt.deviceId || '';
@@ -1469,7 +1665,7 @@ async function testTranscription() {
   btn.disabled = true;
   try {
     const res = await api.transcribe(probeAudioWav(), 'audio/wav', 'prueba.wav');
-    if (res.ok) toast('Conexion correcta: el endpoint respondio y acepto las credenciales.', 'ok');
+    if (res.ok) toast('Conexión correcta: el endpoint respondió y aceptó las credenciales.', 'ok');
     else if (res.code === 'NO_KEY') toast(res.error, 'error');
     else toast(`Fallo la prueba. ${res.error}`, 'error');
   } finally {
@@ -1531,7 +1727,7 @@ function isAppShortcut(e) {
   }
 
   if (!e.ctrlKey || e.altKey) return false;
-  if (e.shiftKey && ['t', 'w', 'c', 'v', 'f', 'm', 'o', 'h', 'r', 'tab'].includes(k)) return true;
+  if (e.shiftKey && ['t', 'w', 'c', 'v', 'f', 'm', 'o', 'h', 'r', 'n', 'tab'].includes(k)) return true;
   // Ctrl+V lo atiende AdminTerm. Si se dejara pasar, xterm mandaria ademas
   // \x16 a la shell y PSReadLine (que tiene Ctrl+V = Pegar) pegaria por su
   // cuenta: el texto entraba dos veces.
@@ -1549,6 +1745,7 @@ document.addEventListener('keydown', (e) => {
     if (!els.recentModal.hidden) return closeRecent();
     if (!els.helpModal.hidden) return closeHelp();
     if (!els.modal.hidden) return closeSettings();
+    if (!els.sidePanel.hidden) return closeSidePanel();
     if (!els.toast.hidden) return hideToast();
     return;
   }
@@ -1599,6 +1796,7 @@ document.addEventListener('keydown', (e) => {
       case 'o': pickFiles(); return;
       case 'h': toggleHelp(); return;
       case 'r': toggleRecent(); return;
+      case 'n': toggleNight(); return;
       case 'tab': cycleTab(-1); return;
     }
     return;
@@ -1613,7 +1811,7 @@ document.addEventListener('keydown', (e) => {
   if (k === ',') return openSettings();
   if (k === '+' || k === '=') return setFontSize(settings.fontSize + 1);
   if (k === '-') return setFontSize(settings.fontSize - 1);
-  if (k === '0') return setFontSize(15);
+  if (k === '0') return setFontSize(READING.fontSize);
   if (/^[1-9]$/.test(k)) {
     const tab = tabs[Number(k) - 1];
     if (tab) activateTab(tab);
@@ -1626,12 +1824,41 @@ function cycleTab(delta) {
   activateTab(tabs[(i + delta + tabs.length) % tabs.length]);
 }
 
+// --- Ctrl + rueda -----------------------------------------------------------
+//
+// Cambiar la letra guarda los ajustes y reajusta todas las pestanas (y cada
+// CLI redibuja su pantalla). Por eso se juntan los pasos de un mismo giro y se
+// aplican una sola vez, cuando la rueda para; el numero si cambia al momento.
+
+const ZOOM_SETTLE_MS = 80;
+const ZOOM_NOTCH = 40; // un raton manda 100 o mas por paso; un touchpad, muy poco
+let zoomTarget = null;
+let zoomTimer = null;
+let zoomRest = 0;
+
+function zoomBy(steps) {
+  const from = zoomTarget === null ? settings.fontSize : zoomTarget;
+  zoomTarget = Math.min(40, Math.max(8, from + steps));
+  updateStatus();
+  flashStatus(`Letra ${els.fontLabel.textContent}`);
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(() => {
+    const size = zoomTarget;
+    zoomTarget = null;
+    setFontSize(size);
+  }, ZOOM_SETTLE_MS);
+}
+
 els.terminals.addEventListener(
   'wheel',
   (e) => {
-    if (!e.ctrlKey) return;
+    if (!e.ctrlKey || !e.deltaY) return;
     e.preventDefault();
-    setFontSize(settings.fontSize + (e.deltaY < 0 ? 1 : -1));
+    if (Math.sign(zoomRest) !== Math.sign(e.deltaY)) zoomRest = 0;
+    zoomRest += e.deltaY;
+    if (Math.abs(zoomRest) < ZOOM_NOTCH && e.deltaMode === 0) return;
+    zoomRest = 0;
+    zoomBy(e.deltaY < 0 ? 1 : -1);
   },
   { passive: false }
 );
@@ -1648,13 +1875,13 @@ const POWERSHELL_HELP = {
   label: 'PowerShell',
   items: [
     ['Get-Command', 'Todos los comandos disponibles. Son miles: conviene filtrar.'],
-    ['Get-Command *serv*', 'Busca comandos por nombre (aqui, los que contienen "serv").'],
+    ['Get-Command *serv*', 'Busca comandos por nombre (aquí, los que contienen "serv").'],
     ['Get-Command -Verb Get', 'Comandos por verbo: Get, Set, New, Remove...'],
     ['help', 'Introduccion al sistema de ayuda.'],
     ['Get-Help ls -Examples', 'Ejemplos de uso de un comando concreto.'],
-    ['Get-Help ls -Online', 'Abre la documentacion completa en el navegador.'],
+    ['Get-Help ls -Online', 'Abre la documentación completa en el navegador.'],
     ['Get-Alias', 'Atajos ya definidos: ls, dir, cat, cd...'],
-    ['Get-History', 'Los comandos que has escrito en esta sesion.'],
+    ['Get-History', 'Los comandos que has escrito en esta sesión.'],
     ['codex --no-daemon', 'Lanza Codex CLI sin daemon (necesario desde AdminTerm elevado).'],
     ['codex daemon stop', 'Detiene el daemon de Codex (si queda atrapado con permisos elevados).'],
   ],
@@ -1667,14 +1894,14 @@ const BASH_HELP = {
     ['compgen -c | sort -u | less', 'Todos los comandos que la shell puede ejecutar.'],
     ['help', 'Comandos internos de bash (cd, export, alias...).'],
     ['man ls', 'Manual completo de un comando.'],
-    ['ls --help', 'Resumen rapido de las opciones de un comando.'],
-    ['type -a git', 'Que es un nombre: programa, alias o funcion, y donde vive.'],
-    ['alias', 'Atajos definidos en tu configuracion.'],
+    ['ls --help', 'Resumen rápido de las opciones de un comando.'],
+    ['type -a git', 'Qué es un nombre: programa, alias o función, y dónde vive.'],
+    ['alias', 'Atajos definidos en tu configuración.'],
     ['history', 'Los comandos que has escrito.'],
     ['codex --no-daemon', 'Lanza Codex CLI sin daemon (necesario desde AdminTerm elevado).'],
     ['codex daemon stop', 'Detiene el daemon de Codex (si queda atrapado con permisos elevados).'],
   ],
-  tip: 'Pulsa Tab dos veces con la linea vacia para que bash liste todo lo ejecutable.',
+  tip: 'Pulsa Tab dos veces con la línea vacía para que bash liste todo lo ejecutable.',
 };
 
 const SHELL_HELP = {
@@ -1683,12 +1910,12 @@ const SHELL_HELP = {
   gitbash: BASH_HELP,
   wsl: BASH_HELP,
   cmd: {
-    label: 'Simbolo del sistema',
+    label: 'Símbolo del sistema',
     items: [
-      ['help', 'Lista los comandos internos de cmd con una linea de descripcion.'],
+      ['help', 'Lista los comandos internos de cmd con una línea de descripción.'],
       ['help dir', 'Ayuda detallada de un comando concreto.'],
       ['dir /?', 'Lo mismo, con la sintaxis que acepta casi cualquier programa.'],
-      ['where ping', 'Donde esta el ejecutable de un comando.'],
+      ['where ping', 'Dónde está el ejecutable de un comando.'],
       ['doskey /history', 'Los comandos que has escrito.'],
     ],
     tip: 'cmd no autocompleta comandos, solo rutas: pulsa Tab sobre un nombre de archivo.',
@@ -1744,6 +1971,7 @@ function fillHelpCommands() {
 }
 
 function openHelp() {
+  closeSidePanel();
   fillHelpCommands();
   els.helpModal.hidden = false;
 }
@@ -1763,8 +1991,12 @@ function toggleHelp() {
 // Ajustes
 // ---------------------------------------------------------------------------
 
+let settingsWrites = 0; // lo mira el selftest: un giro de rueda guarda una vez
+
 async function patchSettings(patch) {
+  settingsWrites++;
   settings = await api.setSettings(patch);
+  if (patch.fontWeight || patch.fontFamily) await loadBundledFont(settings.fontWeight);
   applySettings();
 }
 
@@ -1774,8 +2006,13 @@ function setFontSize(size) {
   return patchSettings({ fontSize: clamped });
 }
 
+function applyUiTheme() {
+  document.documentElement.setAttribute('data-ui', UI_THEME[effectiveSettings().theme] || 'oscuro');
+}
+
 function applySettings() {
-  document.documentElement.setAttribute('data-ui', settings.theme === 'claro' ? 'claro' : 'oscuro');
+  nightActiveNow = computeNight();
+  applyUiTheme();
   if (!settings.notifyWaiting) for (const tab of tabs) clearTabWaiting(tab);
   const opts = termOptions();
   for (const pane of allPanes()) {
@@ -1783,7 +2020,7 @@ function applySettings() {
       try {
         pane.term.options[key] = value;
       } catch (err) {
-        console.warn(`opcion "${key}" no aplicada:`, err.message);
+        console.warn(`opción "${key}" no aplicada:`, err.message);
       }
     }
     fitPane(pane);
@@ -1792,6 +2029,7 @@ function applySettings() {
 }
 
 function openSettings() {
+  closeSidePanel();
   fillSettingsForm();
   els.modal.hidden = false;
   refreshMicDevices();
@@ -1848,6 +2086,13 @@ function fillSettingsForm() {
   $('set-startCwd').value = settings.startCwd;
   $('set-scrollback').value = settings.scrollback;
   $('set-autoElevate').checked = !!settings.autoElevate;
+  const nm = settings.nightMode || {};
+  $('set-night-enabled').checked = !!nm.enabled;
+  $('set-night-start').value = nm.start || '20:00';
+  $('set-night-end').value = nm.end || '07:00';
+  $('set-night-fontDelta').value = Number(nm.fontDelta) || 0;
+  $('set-night-lineHeight').value = Number(nm.lineHeight) || settings.lineHeight;
+  $('set-night-theme').value = THEMES[nm.theme] ? nm.theme : 'noche';
   $('set-confirmClose').checked = !!settings.confirmClose;
   $('set-notifyWaiting').checked = !!settings.notifyWaiting;
   $('set-restoreSession').checked = !!settings.restoreSession;
@@ -1909,6 +2154,28 @@ function bindSettingsForm() {
   for (const [id, key] of Object.entries(stt)) {
     $(id).addEventListener('change', (e) => patchSettings({ stt: { [key]: e.target.value } }));
   }
+  const night = {
+    'set-night-start': ['start', String],
+    'set-night-end': ['end', String],
+    'set-night-fontDelta': ['fontDelta', Number],
+    'set-night-lineHeight': ['lineHeight', Number],
+    'set-night-theme': ['theme', String],
+  };
+  for (const [id, [key, cast]] of Object.entries(night)) {
+    $(id).addEventListener('change', (e) => patchSettings({ nightMode: { [key]: cast(e.target.value) } }));
+  }
+  $('set-night-enabled').addEventListener('change', (e) => {
+    nightOverride = null;
+    patchSettings({ nightMode: { enabled: e.target.checked } });
+  });
+  $('btn-reset-reading').addEventListener('click', async (e) => {
+    e.preventDefault();
+    await patchSettings(READING);
+    $('set-fontSize').value = READING.fontSize;
+    $('set-lineHeight').value = READING.lineHeight;
+    toast(`Lectura restablecida: tamaño ${READING.fontSize} e interlineado ${READING.lineHeight}.`, 'ok');
+  });
+
   $('set-stt-autoSend').addEventListener('change', (e) =>
     patchSettings({ stt: { autoSend: e.target.checked } })
   );
@@ -1954,7 +2221,7 @@ function bindSettingsForm() {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
       for (const t of s.getTracks()) t.stop();
       await refreshMicDevices();
-      toast('Microfono autorizado.', 'ok');
+      toast('Micrófono autorizado.', 'ok');
     } catch (err) {
       toast(`Permiso denegado: ${err.message}`, 'error');
     }
@@ -2015,14 +2282,20 @@ function bindToolbar() {
     patchSettings({ showRecentOnStart: e.target.checked })
   );
 
-  $('btn-split-right').addEventListener('click', () => splitActive('row'));
-  $('btn-split-down').addEventListener('click', () => splitActive('column'));
+  els.btnMenu.addEventListener('click', toggleSidePanel);
   $('btn-files').addEventListener('click', pickFiles);
   $('btn-help').addEventListener('click', toggleHelp);
   $('help-close').addEventListener('click', closeHelp);
   $('help-done').addEventListener('click', closeHelp);
   els.helpModal.querySelector('.modal-backdrop').addEventListener('click', closeHelp);
   $('btn-settings').addEventListener('click', openSettings);
+  els.statusNight.addEventListener('click', toggleNight);
+  els.statusCwd.addEventListener('click', () => {
+    const p = els.statusCwd.dataset.path;
+    if (!p) return;
+    api.writeClipboard(p);
+    flashStatus('Ruta copiada');
+  });
   $('btn-font-plus').addEventListener('click', () => setFontSize(settings.fontSize + 1));
   $('btn-font-minus').addEventListener('click', () => setFontSize(settings.fontSize - 1));
   els.btnMic.addEventListener('click', () => (mic.recorder ? stopMic(false) : startMic()));
@@ -2040,9 +2313,10 @@ async function boot() {
   info = await api.info();
   settings = await api.getSettings();
 
+  await loadBundledFont(settings.fontWeight);
   availableFonts = detectFonts(FONT_CANDIDATES);
   if (!availableFonts.includes(settings.fontFamily) && availableFonts.length) {
-    const preferred = ['Cascadia Mono', 'JetBrains Mono', 'Cascadia Code', 'Consolas'];
+    const preferred = [BUNDLED_FONT, 'Cascadia Mono', 'Cascadia Code', 'Consolas'];
     settings.fontFamily = preferred.find((f) => availableFonts.includes(f)) || availableFonts[0];
   }
 
@@ -2061,7 +2335,8 @@ async function boot() {
   // privilegios se marca aqui: se ve en la barra de tareas y en Alt+Tab.
   document.title = info.elevated ? 'AdminTerm — Administrador' : 'AdminTerm';
 
-  document.documentElement.setAttribute('data-ui', settings.theme === 'claro' ? 'claro' : 'oscuro');
+  nightActiveNow = computeNight();
+  applyUiTheme();
   bindToolbar();
   bindSettingsForm();
   updateStatus();
@@ -2085,13 +2360,43 @@ async function boot() {
 
   if (settings.globalHotkeyEnabled) api.applyHotkey();
 
+  // El modo noche se revisa cada minuto y al volver a la ventana (tras
+  // suspender el equipo, el intervalo puede llevar horas sin dispararse).
+  setInterval(() => refreshNight(), 60000);
+  window.addEventListener('focus', () => refreshNight());
+
+  showStartupNotices();
+  window.__adminTermReady = true;
+}
+
+/** Avisos del arranque: como mucho uno, el mas importante. */
+function showStartupNotices() {
+  if (info.selftest) return;
   if (info.uacDenied) {
-    toast('Se cancelo el aviso de UAC: la terminal se abrio SIN privilegios de administrador.', 'error', {
+    toast('Se canceló el aviso de UAC: la terminal se abrió SIN privilegios de administrador.', 'error', {
       label: 'Reintentar como admin',
-      run: () => api.relaunchElevated(),
+      run: () => switchPrivileges(true),
+    });
+    return;
+  }
+  if (settings.pendingNotice === 'normal-por-defecto') {
+    api.setSettings({ pendingNotice: '' }).then((s) => { settings = s; });
+    toast('AdminTerm ahora abre como usuario normal: así funcionan arrastrar archivos y Codex. ' +
+      'Para volver a administrador usa el botón de la barra de estado.', 'ok', {
+      label: 'Entendido',
+      run: () => {},
+    });
+    return;
+  }
+  // Como administrador, Windows no deja soltar archivos del Explorador en la
+  // ventana, y el arrastre bloqueado no genera ningun evento que avisar.
+  if (info.elevated) {
+    toast('En modo administrador Windows no permite arrastrar archivos a la ventana. ' +
+      'Usa el botón Archivos (Ctrl+Shift+O).', '', {
+      label: 'Reiniciar como usuario normal',
+      run: () => switchPrivileges(false),
     });
   }
-  window.__adminTermReady = true;
 }
 
 // Superficie usada por `npm run selftest` para ejercer la UI sin raton.
@@ -2114,6 +2419,8 @@ window.__adminTerm = {
   closeTabMenu,
   openRecent,
   closeRecent,
+  openSidePanel,
+  closeSidePanel,
   openProject,
   noteProject,
   removeRecent,
@@ -2129,6 +2436,15 @@ window.__adminTerm = {
   layoutSnapshot,
   restoreSession,
   probeAudioWav,
+  isNightNow,
+  effectiveSettings,
+  /** null = seguir el horario; true/false = forzar (como Ctrl+Shift+N). */
+  setNightOverride(value) {
+    nightOverride = value === null ? null : { value: !!value, scheduled: nightScheduled() };
+    refreshNight(true);
+  },
+  get settingsWrites() { return settingsWrites; },
+  get nightActive() { return nightActiveNow; },
   get lastPaneError() { return lastPaneError; },
   get recentProjects() { return recentProjects; },
   get settings() { return settings; },
