@@ -31,6 +31,39 @@ for (const [rel, out] of FILES) {
 }
 
 console.log(`[vendor] ${copied}/${FILES.length} archivos copiados en ${dest}`);
+
+// --- iconos ------------------------------------------------------------------
+//
+// Codicons (los de VS Code, CC BY 4.0) en un sprite SVG. Se copian solo los que
+// usa la interfaz. Va como script y no como <use href="icons.svg#..."> porque
+// la pagina se carga desde file:// y ahi las referencias a un SVG externo no
+// son fiables; el script mete el sprite en linea al arrancar.
+const ICONS = [
+  'add', 'split-horizontal', 'split-vertical', 'attach', 'mic', 'mic-filled',
+  'history', 'question', 'settings-gear', 'chevron-left', 'chevron-right',
+  'arrow-up', 'arrow-down', 'close', 'cloud-upload', 'color-mode',
+];
+const iconDir = path.join(root, 'node_modules', '@vscode', 'codicons', 'src', 'icons');
+const symbols = [];
+for (const name of ICONS) {
+  const file = path.join(iconDir, `${name}.svg`);
+  if (!fs.existsSync(file)) {
+    missing.push(`@vscode/codicons/src/icons/${name}.svg`);
+    continue;
+  }
+  const svg = fs.readFileSync(file, 'utf8');
+  const viewBox = (/viewBox="([^"]+)"/.exec(svg) || [])[1] || '0 0 16 16';
+  const inner = svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+  symbols.push(`<symbol id="i-${name}" viewBox="${viewBox}">${inner}</symbol>`);
+}
+const sprite = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${symbols.join('')}</svg>`;
+fs.writeFileSync(
+  path.join(dest, 'icons.js'),
+  '// Generado por scripts/copy-vendor.js a partir de @vscode/codicons (CC BY 4.0).\n' +
+    `document.body.insertAdjacentHTML('afterbegin', ${JSON.stringify(sprite)});\n`
+);
+console.log(`[vendor] ${symbols.length}/${ICONS.length} iconos en icons.js`);
+
 if (missing.length) {
   console.warn('[vendor] No encontrados (revisa npm install):\n  - ' + missing.join('\n  - '));
   process.exitCode = 1;

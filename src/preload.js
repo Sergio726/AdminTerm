@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('adminterm', {
   ptyInput: (id, data) => ipcRenderer.send('pty:input', { id, data }),
   ptyResize: (id, cols, rows) => ipcRenderer.send('pty:resize', { id, cols, rows }),
   ptyKill: (id) => ipcRenderer.send('pty:kill', { id }),
+  // Tamano que tiene de verdad la pseudoconsola (lo usa el selftest).
+  ptySize: (id) => ipcRenderer.invoke('pty:size', id),
   onPtyData: (fn) => {
     listeners.data.add(fn);
     return () => listeners.data.delete(fn);
@@ -59,6 +61,7 @@ contextBridge.exposeInMainWorld('adminterm', {
 
   // --- sistema ---
   relaunchElevated: () => ipcRenderer.invoke('sys:relaunchElevated'),
+  relaunchNormal: () => ipcRenderer.invoke('sys:relaunchNormal'),
   applyHotkey: () => ipcRenderer.invoke('sys:applyHotkey'),
   openExternal: (url) => ipcRenderer.invoke('sys:openExternal', url),
   writeClipboard: (text) => ipcRenderer.invoke('clipboard:write', text),

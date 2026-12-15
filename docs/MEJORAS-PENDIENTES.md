@@ -161,3 +161,27 @@ Dividir un panel ya dividido en el otro eje exigiría un árbol de disposición 
 vez de una lista plana. La app lo dice claramente en vez de fallar en silencio.
 Cubre el caso real (Claude en un panel, el repo en otro); si algún día estorba,
 el cambio afecta a `layoutTab`, `splitActive` y `layoutSnapshot`.
+
+---
+
+## 4. Pestañas de administrador dentro de una ventana normal
+
+**Estado:** pendiente. Diseño en `PLAN-MEJORAS-INTERFAZ.md`, tarea 2.2.
+
+Desde la 1.3.0 la ventana abre como usuario normal y se cambia de modo
+reiniciando (las pestañas se reabren). Lo ideal sería que solo algunas pestañas
+corran elevadas, con un proceso auxiliar elevado que aloje sus PTY y hable con
+la ventana por una tubería con nombre. **Bloqueante:** un proceso elevado que
+acepta órdenes por una tubería es un salto de UAC si cualquier programa del
+usuario puede conectarse. Hace falta verificar el PID del cliente (código nativo
+o un módulo extra) y pasar una revisión de seguridad antes de implementarlo.
+Windows 11 trae `sudo` desde 24H2, pero este equipo tiene 23H2.
+
+## 5. ConPTY moderno (conpty.dll + OpenConsole.exe)
+
+**Estado:** descartado por ahora. VS Code y Windows Terminal usan su propia
+versión de ConPTY, con más arreglos de redibujado que la del sistema.
+`@lydell/node-pty` 1.1.0 no la incluye ni expone `useConptyDll`; habría que pasar
+a `node-pty` oficial y comprobar que electron-builder empaqueta los binarios y
+que Kaspersky no los marca. Solo merece la pena si aparece un fallo de
+redibujado que se pueda atribuir al ConPTY del sistema.

@@ -1,7 +1,8 @@
 # AdminTerm
 
-Terminal de escritorio mínima para Windows: abre una shell **con privilegios de
-administrador**, con tipografía monoespaciada legible, **dictado por micrófono** y
+Terminal de escritorio mínima para Windows: abre una shell como **usuario normal o
+administrador** (se cambia con un clic), con tipografía monoespaciada legible,
+**modo noche**, **dictado por micrófono** y
 **carga de archivos** por botón o arrastrar-y-soltar. Pensada para trabajar con
 Claude Code y Codex CLI durante horas sin cansar la vista.
 
@@ -24,19 +25,28 @@ y genera el icono.
 
 | Cómo | Comando |
 | --- | --- |
-| Arranque normal (pide UAC) | `npm start` o doble clic en `Iniciar-AdminTerm.bat` |
-| Sin pedir administrador | `npm run start:normal` |
-| Comprobar que todo funciona | `npm run selftest` (48 comprobaciones, sin abrir ventana) |
+| Arranque normal | `npm start` o doble clic en `Iniciar-AdminTerm.bat` |
+| Forzar que no pida administrador | `npm run start:normal` |
+| Comprobar que todo funciona | `npm run selftest` (58 comprobaciones, sin abrir ventana) |
+| Comprobar que al cerrar no queda nada vivo | `npm run test:cierre` (abre una ventana unos segundos) |
 | Acceso directo en Escritorio + Inicio | `powershell -ExecutionPolicy Bypass -File Crear-acceso-directo.ps1` |
 | Generar un `.exe` distribuible | `npm run build` (portable) o `npm run dist` (instalador) |
 
 `npm run build` deja un ejecutable autocontenido en
-`dist\AdminTerm-portable-1.2.0.exe` (~86 MB) que funciona en cualquier Windows
+`dist\AdminTerm-portable-1.3.1.exe` (~86 MB) que funciona en cualquier Windows
 x64 sin Node ni instalación.
 
-Al abrir, AdminTerm se relanza a sí misma pidiendo UAC. Si cancelas el aviso, la
-app sigue abriéndose en modo normal y muestra un botón **Reiniciar como admin**
-en la barra inferior. Puedes desactivar la elevación automática en Ajustes.
+Desde la 1.3.0 AdminTerm abre como **usuario normal**: como administrador Windows
+no deja arrastrar archivos desde el Explorador y Codex se niega a funcionar. Cuando
+necesites permisos, el botón **Reiniciar como admin** de la barra inferior pide UAC
+y reabre las mismas pestañas; **Reiniciar como usuario normal** hace el camino
+inverso (lo lanza a través del Explorador, que es la única forma de bajar de nivel
+desde un proceso elevado). La insignia roja **Administrador** avisa de que estás en
+ese modo. Si prefieres abrir siempre como administrador, actívalo en Ajustes →
+Terminal.
+
+Al actualizar desde una versión anterior, los ajustes se migran una vez: se apaga
+la elevación automática y se muestra un aviso en el primer arranque.
 
 ---
 
@@ -48,10 +58,20 @@ WebGL. Detecta automáticamente Windows PowerShell, PowerShell 7, cmd, Git Bash 
 
 **Legibilidad.** Tipografía, tamaño, interlineado, espaciado entre letras y grosor
 configurables; detecta qué fuentes monoespaciadas tienes realmente instaladas
-(Cascadia Mono, JetBrains Mono, Fira Code…). Tres temas de alto contraste y una
-opción para forzar contraste mínimo AA sobre los colores ANSI que emitan las CLI.
+(Cascadia Mono, JetBrains Mono, Fira Code…). Cuatro temas (oscuro, oscuro suave,
+noche y claro) y una opción para forzar contraste mínimo AA sobre los colores ANSI
+que emitan las CLI. En Ajustes → Apariencia, «Restablecer» vuelve a tamaño 15 e
+interlineado 1.35.
 
-**Micrófono.** El botón 🎤 graba localmente y envía el audio al endpoint de
+**Modo noche.** Dentro del horario que elijas (por defecto de 20:00 a 07:00) suma
+puntos al tamaño de letra, abre el interlineado y cambia a un tema cálido sin
+blanco puro ni azules intensos. Es una capa encima de tus ajustes: al acabar el
+horario todo vuelve a como estaba, y `A−`/`A+` siguen moviendo el tamaño base.
+`Ctrl+Shift+N` (o clic en «Modo noche» en la barra de estado) lo enciende o apaga
+a mano hasta el próximo cambio de horario. Solo cambia el terminal: botones y
+barras mantienen su tamaño, como en Visual Studio.
+
+**Micrófono.** El botón del micrófono graba localmente y envía el audio al endpoint de
 transcripción que configures en Ajustes; el texto se escribe en el panel activo
 (opcionalmente con Enter automático). Funciona con cualquier endpoint compatible
 con la API de OpenAI:
@@ -88,7 +108,7 @@ de 2017, sin GPU) con 4,8 s de audio y el servidor ya caliente:
 `base` es unas 3 veces más rápido; `small` acierta más con nombres propios y
 jerga técnica. En una máquina moderna ambos van bastante más rápido.
 
-**Archivos.** Botón 📁 (o `Ctrl+Shift+O`) para elegir varios archivos e insertar sus
+**Archivos.** Botón del clip (o `Ctrl+Shift+O`) para elegir varios archivos e insertar sus
 rutas absolutas entrecomilladas en el prompt — que es justo lo que Claude Code y
 Codex necesitan para leerlos. También puedes arrastrar y soltar archivos sobre la
 ventana.
@@ -118,7 +138,8 @@ También recuerda el tamaño y la posición de la ventana.
 carpeta está en cada prompt, con la misma secuencia `OSC 9;9` que usa Windows
 Terminal. Con eso AdminTerm lleva una lista de las carpetas en las que has
 trabajado y te la enseña al arrancar: pulsa una y se abre una pestaña ahí. La
-lista está siempre en el botón 🕘 o con `Ctrl+Shift+R`; se puede quitar del
+lista está siempre en el botón del reloj o con `Ctrl+Shift+R`. La carpeta del panel activo
+aparece también en la barra de estado (clic para copiar la ruta); se puede quitar del
 arranque en Ajustes → Sesión. Tu carpeta de usuario, la raíz de una unidad y
 Windows no cuentan como proyecto.
 
@@ -152,7 +173,8 @@ aplican en vivo a todos los paneles abiertos.
 | `Ctrl+Shift+F` | Buscar |
 | `Ctrl+Shift+M` | Micrófono |
 | `Ctrl+Shift+O` | Insertar rutas de archivos |
-| `Ctrl` `+` / `-` / `0` | Tamaño de fuente |
+| `Ctrl+Shift+N` | Encender o apagar el modo noche |
+| `Ctrl` `+` / `-` / `0` | Tamaño de letra |
 | `Ctrl+,` | Ajustes |
 | Clic derecho | Copia la selección, o pega si no hay selección |
 
@@ -168,17 +190,20 @@ su cuenta y el texto entraría dos veces.
 
 ---
 
-## Dos limitaciones de Windows que conviene conocer
+## Limitaciones de Windows en modo administrador
 
-Ambas vienen de UIPI, el mecanismo que impide que un proceso de integridad media
-manipule una ventana elevada. No son fallos de AdminTerm:
+Vienen de UIPI, el mecanismo que impide que un proceso de integridad media
+manipule una ventana elevada, y de que todo lo que corre dentro hereda la
+elevación. No son fallos de AdminTerm, y desaparecen como usuario normal:
 
 1. **Arrastrar y soltar desde el Explorador no funciona con la ventana elevada.**
-   El Explorador corre en integridad media y Windows bloquea el drop. Usa el botón
-   📁, o abre AdminTerm con `npm run start:normal` cuando quieras arrastrar.
+   El Explorador corre en integridad media y Windows bloquea el drop sin generar
+   ningún evento. Usa el botón del clip (`Ctrl+Shift+O`) o vuelve a usuario normal.
 2. **El dictado nativo de Windows (`Win+H`) no escribe en la ventana elevada**, por
    la misma razón. Por eso el micrófono de AdminTerm graba y transcribe por su
    cuenta en vez de depender de `Win+H`: así sí funciona con permisos de admin.
+3. **Codex se niega a correr como administrador.** Abre AdminTerm como usuario
+   normal para usarlo.
 
 ## Diagnóstico
 
@@ -187,6 +212,7 @@ manipule una ventana elevada. No son fallos de AdminTerm:
 | `--selftest` | Arranca sin ventana, ejerce la app de punta a punta (PTY, pestañas, ajustes en vivo, temas, rutas, portapapeles, cierre) e imprime un informe. Sale con código 0 si todo pasa. |
 | `--shot ruta.png` | Guarda capturas de la interfaz (tema oscuro y claro) sin mostrar la ventana. Se combina con `--selftest`. |
 | `--print-elevate-command` | Imprime el comando PowerShell exacto que se usa para pedir UAC y sale. Útil si la elevación falla. |
+| `--print-relaunch-normal-command` | Imprime cómo se relanza sin elevación (a través de `explorer.exe`) y sale. |
 | `--no-elevate` | Arranca sin pedir permisos de administrador. |
 
 ```bash
@@ -202,7 +228,13 @@ nube y paneles anidados.
 
 ## Seguridad
 
-La app corre como administrador: todo lo que escribas en ella se ejecuta con
-permisos completos sobre el sistema. La API key de transcripción se guarda en
+En modo administrador todo lo que escribas se ejecuta con permisos completos
+sobre el sistema: úsalo solo cuando haga falta. La API key de transcripción se guarda en
 texto plano en `%APPDATA%\AdminTerm\settings.json`, igual que hacen la mayoría de
 clientes de escritorio; usa una key con el menor alcance posible.
+
+## Créditos
+
+Los iconos de la interfaz son [Codicons](https://github.com/microsoft/vscode-codicons)
+de Microsoft, bajo licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+`npm install` copia solo los que se usan a `src/renderer/vendor/icons.js`.

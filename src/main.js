@@ -22,8 +22,17 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 // Ajustes persistentes
 // ---------------------------------------------------------------------------
 
+// Sube cuando un cambio de comportamiento tiene que aplicarse tambien a los
+// ajustes ya guardados (cambiar DEFAULTS no los toca). Ver migrateSettings().
+const SETTINGS_VERSION = 2;
+
 const DEFAULTS = {
-  autoElevate: true,
+  settingsVersion: SETTINGS_VERSION,
+  // Aviso que el renderer muestra una vez en el siguiente arranque real.
+  pendingNotice: '',
+  // Como administrador Windows bloquea arrastrar archivos desde el Explorador
+  // (UIPI) y Codex se niega a correr: por defecto se abre como usuario normal.
+  autoElevate: false,
   shell: 'powershell',
   startCwd: '',
   fontFamily: 'Cascadia Mono',
@@ -46,6 +55,16 @@ const DEFAULTS = {
   showRecentOnStart: true,
   globalHotkeyEnabled: false,
   globalHotkey: 'Control+Alt+T',
+  // Modo noche: dentro del horario se suma letra e interlineado y se cambia
+  // de tema, como una capa encima de los ajustes (no los sobrescribe).
+  nightMode: {
+    enabled: true,
+    start: '20:00',
+    end: '07:00',
+    fontDelta: 2,
+    lineHeight: 1.4,
+    theme: 'noche',
+  },
   session: null,
   bounds: null,
   stt: {
@@ -80,15 +99,36 @@ function mergeSettings(base, patch) {
   return out;
 }
 
+/**
+ * Lleva unos ajustes guardados con una version anterior a la actual. Funcion
+ * pura (la prueba el selftest): devuelve un objeto nuevo y no toca el disco.
+ */
+function migrateSettings(stored) {
+  const out = { ...stored };
+  const from = Number(stored.settingsVersion) || 1;
+  if (from < 2) {
+    // v2: se deja de abrir como administrador por defecto. Antes no existia
+    // otra opcion por defecto, asi que `true` (o ausente) era lo heredado, no
+    // una eleccion: se cambia una vez y se avisa.
+    if (stored.autoElevate !== false) out.pendingNotice = 'normal-por-defecto';
+    out.autoElevate = false;
+  }
+  out.settingsVersion = SETTINGS_VERSION;
+  return out;
+}
+
 function getSettings() {
   if (settingsCache) return settingsCache;
-  let stored = {};
+  let stored = null;
   try {
     stored = JSON.parse(fs.readFileSync(settingsPath(), 'utf8'));
   } catch {
-    stored = {};
+    stored = null;
   }
-  settingsCache = mergeSettings(DEFAULTS, stored);
+  // Sin archivo es una instalacion nueva: no hay nada que migrar ni avisar.
+  const needsMigration = !!stored && (Number(stored.settingsVersion) || 1) < SETTINGS_VERSION;
+  settingsCache = mergeSettings(DEFAULTS, needsMigration ? migrateSettings(stored) : stored || {});
+  if (needsMigration) saveSettings({});
   return settingsCache;
 }
 
@@ -161,8 +201,42 @@ function relaunchElevated() {
   }
 }
 
+/**
+ * Como relanzar la app SIN elevacion. Desde un proceso elevado todo lo que se
+ * lanza hereda el nivel alto (Start-Process incluido); la salida es pedirselo
+ * al Explorador, que corre como usuario normal: `explorer.exe <programa>`
+ * delega en la instancia de escritorio ya abierta y arranca el programa con su
+ * nivel. El Explorador no reenvia argumentos, por eso en desarrollo se lanza
+ * el .bat del repo en vez de `electron.exe <carpeta>`.
+ */
+function buildRelaunchNormalCommand() {
+  const explorer = path.join(SYSROOT, 'explorer.exe');
+  if (process.defaultApp) {
+    const root = path.resolve(process.argv[1] || '.');
+    return { file: explorer, args: [path.join(root, 'Iniciar-AdminTerm.bat')] };
+  }
+  return { file: explorer, args: [process.execPath] };
+}
+
+/** Pide al Explorador una instancia sin elevar. Devuelve true si se pudo pedir. */
+function relaunchNormal() {
+  try {
+    const { file, args } = buildRelaunchNormalCommand();
+    spawn(file, args, { detached: true, stdio: 'ignore' }).unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 if (process.argv.includes('--print-elevate-command')) {
   process.stdout.write(buildElevateCommand() + '\n');
+  process.exit(0);
+}
+
+if (process.argv.includes('--print-relaunch-normal-command')) {
+  const { file, args } = buildRelaunchNormalCommand();
+  process.stdout.write([file, ...args].join(' ') + '\n');
   process.exit(0);
 }
 
@@ -246,7 +320,7 @@ function detectShells() {
     ]),
     ['-NoLogo', ...PS_INTEGRATION_ARGS]
   );
-  add('cmd', 'Simbolo del sistema', firstExisting([process.env.ComSpec, path.join(SYS32, 'cmd.exe')]));
+  add('cmd', 'Símbolo del sistema', firstExisting([process.env.ComSpec, path.join(SYS32, 'cmd.exe')]));
   add(
     'gitbash',
     'Git Bash',
@@ -302,7 +376,7 @@ function ptyEnv() {
 
 function createSession(win, { shellKey, cols, rows, cwd }) {
   const sh = resolveShell(shellKey);
-  if (!sh) throw new Error('No se encontro ninguna shell disponible en el sistema.');
+  if (!sh) throw new Error('No se encontró ninguna shell disponible en el sistema.');
 
   const workdir = cwd && fs.existsSync(cwd) ? cwd : defaultCwd();
   const proc = pty.spawn(sh.file, sh.args, {
@@ -358,8 +432,45 @@ function killSession(id) {
   sessions.delete(id);
 }
 
+/**
+ * Cierra todas las shells al apagar la app. En Windows no sirve proc.kill():
+ * es asincrono (primero lanza un proceso para listar la consola), y el
+ * process.exit que viene detras bloquea el hilo principal, asi que nunca
+ * llegaba a matar nada. taskkill /T es sincrono y se lleva tambien lo que
+ * corra dentro de cada shell. El selftest conserva el camino de proc.kill()
+ * porque necesita salir con un codigo; el cierre real lo prueba
+ * scripts/probar-cierre.ps1.
+ */
 function killAllSessions() {
-  for (const id of [...sessions.keys()]) killSession(id);
+  if (!IS_WIN || SELFTEST) {
+    for (const id of [...sessions.keys()]) killSession(id);
+    return;
+  }
+  const pids = [...sessions.values()].map((s) => s.proc.pid).filter(Boolean);
+  sessions.clear();
+  if (!pids.length) return;
+  try {
+    execFileSync(path.join(SYS32, 'taskkill.exe'), [...pids.flatMap((p) => ['/PID', String(p)]), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+      timeout: 8000,
+    });
+  } catch {
+    /* taskkill sale con error si alguna ya habia terminado */
+  }
+}
+
+/**
+ * Termina el proceso de verdad. process.exit() espera a los hilos de trabajo
+ * de node-pty, que se quedan bloqueados leyendo la tuberia de ConPTY: la app
+ * perdia la ventana pero seguia viva para siempre, con sus shells. En Windows
+ * process.kill sobre uno mismo es TerminateProcess: no espera a nada, y los
+ * ajustes ya estan en disco porque se escriben de forma sincrona. El selftest
+ * necesita devolver un codigo de salida, y eso solo lo da process.exit.
+ */
+function forceExit(code) {
+  if (!IS_WIN || SELFTEST) process.exit(code);
+  process.kill(process.pid, 'SIGKILL');
 }
 
 // ---------------------------------------------------------------------------
@@ -467,11 +578,11 @@ async function probeWhisperHealth(origin, timeoutMs = 1500) {
 async function startLocalServer(url, notify) {
   const python = findPython();
   if (!python) {
-    return { ok: false, error: 'No se encontro Python. Indica su ruta en Ajustes o instala Python 3.10+.' };
+    return { ok: false, error: 'No se encontró Python. Indica su ruta en Ajustes o instala Python 3.10+.' };
   }
   const script = whisperScriptPath();
   if (!fs.existsSync(script)) {
-    return { ok: false, error: `No se encontro el servidor en ${script}` };
+    return { ok: false, error: `No se encontró el servidor en ${script}` };
   }
 
   const stt = getSettings().stt;
@@ -513,7 +624,7 @@ async function startLocalServer(url, notify) {
     if (exited !== null) {
       localServer = null;
       const detail = stderr.trim().split('\n').slice(-3).join(' ').slice(0, 300);
-      return { ok: false, error: `El servidor local termino con codigo ${exited}. ${detail}` };
+      return { ok: false, error: `El servidor local terminó con código ${exited}. ${detail}` };
     }
     const health = await probeWhisperHealth(origin, 1200);
     if (health && !health.foreign) {
@@ -524,7 +635,7 @@ async function startLocalServer(url, notify) {
   }
 
   stopLocalServer();
-  return { ok: false, error: 'El servidor local no respondio en 3 minutos.' };
+  return { ok: false, error: 'El servidor local no respondió en 3 minutos.' };
 }
 
 async function ensureLocalServer(endpoint, notify = () => {}) {
@@ -532,7 +643,7 @@ async function ensureLocalServer(endpoint, notify = () => {}) {
   try {
     url = new URL(endpoint);
   } catch {
-    return { ok: false, error: `Endpoint no valido: ${endpoint}` };
+    return { ok: false, error: `Endpoint no válido: ${endpoint}` };
   }
   const origin = `${url.protocol}//${url.host}`;
 
@@ -544,7 +655,7 @@ async function ensureLocalServer(endpoint, notify = () => {}) {
 
   if (SELFTEST) return { ok: false, error: 'Arranque del servidor local desactivado en modo prueba.' };
   if (!getSettings().stt.autoStartLocal) {
-    return { ok: false, error: 'El servidor local no responde y el arranque automatico esta desactivado.' };
+    return { ok: false, error: 'El servidor local no responde y el arranque automático está desactivado.' };
   }
 
   // Si dos dictados coinciden, ambos esperan al mismo arranque.
@@ -706,7 +817,14 @@ const SELFTEST_SCRIPT = String.raw`
   add('arranque', !!window.__adminTermReady && !!app, window.__adminTermReady ? 'renderer listo' : 'no arranco');
   if (!app) return { checks };
 
-  const snapshot = { theme: app.settings.theme, fontSize: app.settings.fontSize };
+  const snapshot = {
+    theme: app.settings.theme, fontSize: app.settings.fontSize,
+    nightMode: { ...app.settings.nightMode },
+  };
+  // El modo noche cambiaria letra y tema segun la hora a la que se pruebe:
+  // se apaga para que el resultado no dependa del reloj.
+  await app.patchSettings({ nightMode: { enabled: false } });
+  app.setNightOverride(null);
 
   add('xterm + addons',
     typeof window.Terminal === 'function' &&
@@ -828,10 +946,30 @@ const SELFTEST_SCRIPT = String.raw`
   add('nueva pestana', !!t1 && app.tabs.length === 2, 'total=' + app.tabs.length);
 
   // --- ajustes en vivo sobre TODAS las pestanas ---
+  const visiblePanes = () => app.activeTab.panes;
+  const colsBefore = visiblePanes().map((p) => p.term.cols);
   await app.setFontSize(19);
   await sleep(150);
   const sizes = app.tabs.map((t) => t.term.options.fontSize);
   add('tamano de fuente', sizes.every((s) => s === 19), 'aplicado a ' + sizes.length + ' pestanas: ' + sizes.join('/'));
+
+  // Al agrandar la letra caben menos columnas, y la pseudoconsola tiene que
+  // enterarse: si no, Claude Code y Codex siguen dibujando su caja de texto
+  // con el ancho viejo y el texto agrandado se sale de ella.
+  // node-pty aplaza el resize hasta que la consola esta lista: se espera un poco.
+  const colsAfter = visiblePanes().map((p) => p.term.cols);
+  const sizeDeadline = Date.now() + 5000;
+  let ptySizes = [];
+  let synced = false;
+  while (!synced && Date.now() < sizeDeadline) {
+    ptySizes = await Promise.all(visiblePanes().map((p) => window.adminterm.ptySize(p.id)));
+    synced = ptySizes.every((s, i) => s && s.cols === visiblePanes()[i].term.cols && s.rows === visiblePanes()[i].term.rows);
+    if (!synced) await sleep(100);
+  }
+  const changed = colsAfter.every((c, i) => c !== colsBefore[i]);
+  add('letra mayor reajusta PTY', changed && synced,
+    'columnas ' + colsBefore.join('/') + ' -> ' + colsAfter.join('/') + ', PTY ' +
+    ptySizes.map((s) => s ? s.cols + 'x' + s.rows : 'sin sesion').join('/'));
 
   await app.patchSettings({ theme: 'claro' });
   await sleep(150);
@@ -1160,6 +1298,13 @@ const SELFTEST_SCRIPT = String.raw`
           : !filtered ? 'el filtro de carpetas o la normalizacion fallan'
             : 'el panel la conoce, entra en recientes y en la sesion guardada; raiz y Windows se ignoran');
 
+  const cwdEl = document.getElementById('status-cwd');
+  const cwdInStatus = app.activePane !== cwdPane ||
+    (!cwdEl.hidden && cwdEl.dataset.path === fakeProject && cwdEl.textContent.includes('demo-adminterm'));
+  add('carpeta en barra de estado', cwdInStatus,
+    cwdInStatus ? 'muestra "' + cwdEl.textContent + '" y guarda la ruta completa para copiarla'
+      : 'no aparece: hidden=' + cwdEl.hidden + ' texto="' + cwdEl.textContent + '"');
+
   app.openRecent();
   const recentRows = document.querySelectorAll('#recent-list .recent-row');
   const recentShown = shown('recent-modal') && recentRows.length === recent.length &&
@@ -1173,6 +1318,68 @@ const SELFTEST_SCRIPT = String.raw`
   app.destroyTab(app.tabs[1]);
   await sleep(200);
   add('cerrar pestana', app.tabs.length === 1, 'total=' + app.tabs.length);
+
+  // --- modo noche: horario que cruza la medianoche ---
+  const at = (h, m) => new Date(2026, 0, 1, h, m);
+  const nightCases = [
+    [at(23, 30), '20:00', '07:00', true], [at(3, 0), '20:00', '07:00', true],
+    [at(7, 0), '20:00', '07:00', false], [at(12, 0), '20:00', '07:00', false],
+    [at(20, 0), '20:00', '07:00', true], [at(14, 0), '13:00', '15:00', true],
+    [at(16, 0), '13:00', '15:00', false], [at(10, 0), '10:00', '10:00', false],
+    [at(10, 0), 'mal', '07:00', false],
+  ];
+  const nightWrong = nightCases.filter(([d, s, e, want]) => app.isNightNow(d, s, e) !== want);
+  add('horario del modo noche', nightWrong.length === 0,
+    nightWrong.length ? 'mal: ' + nightWrong.map(([d, s, e]) => d.getHours() + ':' + d.getMinutes() + ' en ' + s + '-' + e).join(', ')
+      : nightCases.length + ' casos, incluido cruzar la medianoche y horas no validas');
+
+  // Encenderlo a mano: letra +delta, tema noche en terminal e interfaz, y
+  // los ajustes guardados intactos. Apagarlo devuelve todo como estaba.
+  await app.patchSettings({ nightMode: { enabled: true, start: '00:00', end: '00:01', fontDelta: 3, lineHeight: 1.5, theme: 'noche' } });
+  const baseSize = app.settings.fontSize;
+  const baseTheme = app.settings.theme;
+  app.setNightOverride(true);
+  await sleep(150);
+  const nightOn = app.nightActive &&
+    app.tabs.every((t) => t.term.options.fontSize === Math.min(40, baseSize + 3) && t.term.options.lineHeight === 1.5 &&
+      t.term.options.theme.background === '#1b1814') &&
+    document.documentElement.getAttribute('data-ui') === 'noche' &&
+    app.settings.fontSize === baseSize && app.settings.theme === baseTheme &&
+    !document.getElementById('status-night').hidden;
+  app.setNightOverride(false);
+  await sleep(150);
+  const nightOff = !app.nightActive &&
+    app.tabs.every((t) => t.term.options.fontSize === baseSize) &&
+    document.documentElement.getAttribute('data-ui') !== 'noche' &&
+    document.getElementById('status-night').hidden;
+  app.setNightOverride(null);
+  add('modo noche como capa', nightOn && nightOff,
+    nightOn ? (nightOff ? 'letra ' + baseSize + ' -> ' + (baseSize + 3) + ', tema noche en terminal e interfaz, y vuelta atras sin tocar los ajustes'
+      : 'no vuelve a como estaba') : 'no se aplica o modifica los ajustes guardados');
+
+  // --- iconos: cada boton de la barra lleva su SVG y el simbolo existe ---
+  const toolbarBtns = [...document.querySelectorAll('#toolbar button:not([hidden]), #toolbar .tabs-scroll')]
+    .filter((b) => !b.classList.contains('tab-close') && !b.classList.contains('text-btn') && !b.closest('#tabs'));
+  const brokenIcons = toolbarBtns.filter((b) => {
+    const use = b.querySelector('svg use');
+    const ref = use && use.getAttribute('href');
+    return !ref || !document.querySelector(ref);
+  });
+  const toolbarText = document.getElementById('toolbar').textContent;
+  const emoji = /[☀-➿⬀-⯿]|[\uD83C-\uD83E][\uDC00-\uDFFF]/.test(toolbarText);
+  add('iconos de la barra', brokenIcons.length === 0 && !emoji && toolbarBtns.length >= 8,
+    brokenIcons.length ? 'sin icono: ' + brokenIcons.map((b) => b.id).join(', ')
+      : emoji ? 'quedan emojis en la barra' : toolbarBtns.length + ' botones con su icono SVG, sin emojis');
+
+  // --- textos con tildes: ninguna palabra tipica escrita sin ellas ---
+  // Sin #terminals: lo que escriban las shells no es texto de la interfaz.
+  const uiClone = document.body.cloneNode(true);
+  uiClone.querySelector('#terminals').remove();
+  const visible = [uiClone.textContent,
+    ...[...document.querySelectorAll('[title],[aria-label],[placeholder]')]
+      .map((el) => [el.title, el.getAttribute('aria-label'), el.placeholder].join(' '))].join(' ');
+  const noAccent = visible.match(/\b(Pestanas?|pestanas?|Tamano|tamano|aqui|[Mm]icrofono|insertaran|[Ss]esion|ultima|linea)\b/g);
+  add('textos con tildes', !noAccent, noAccent ? 'sin tilde: ' + [...new Set(noAccent)].join(', ') : 'interfaz, ayuda y ajustes revisados');
 
   await app.patchSettings(snapshot); // deja los ajustes como estaban
   return { checks };
@@ -1323,6 +1530,32 @@ function runSelfTest(win) {
           : 'el script de PowerShell lleva comillas dobles o -EncodedCommand',
       });
 
+      // Migracion v1 -> v2: abrir como usuario normal, una sola vez.
+      const m1 = migrateSettings({ autoElevate: true, fontSize: 13 });
+      const m2 = migrateSettings({ fontSize: 13 });
+      const m3 = migrateSettings({ autoElevate: false });
+      const migrationOk = m1.autoElevate === false && m1.pendingNotice === 'normal-por-defecto' &&
+        m1.settingsVersion === SETTINGS_VERSION && m1.fontSize === 13 &&
+        m2.autoElevate === false && m2.pendingNotice === 'normal-por-defecto' &&
+        m3.autoElevate === false && !m3.pendingNotice;
+      result.checks.push({
+        name: 'migracion de ajustes',
+        ok: migrationOk,
+        detail: migrationOk
+          ? 'v1 con admin -> usuario normal y aviso; quien ya lo tenia apagado no recibe aviso; el resto se conserva'
+          : JSON.stringify({ m1, m2, m3 }),
+      });
+
+      const relaunch = buildRelaunchNormalCommand();
+      const target = relaunch.args[0] || '';
+      const relaunchOk = /explorer\.exe$/i.test(relaunch.file) && fs.existsSync(relaunch.file) &&
+        fs.existsSync(target) && relaunch.args.length === 1;
+      result.checks.push({
+        name: 'relanzar sin elevar',
+        ok: relaunchOk,
+        detail: relaunchOk ? `explorer.exe -> ${path.basename(target)}` : `${relaunch.file} ${relaunch.args.join(' ')}`,
+      });
+
       const python = findPython();
       result.checks.push({
         name: 'python para Whisper',
@@ -1415,7 +1648,7 @@ app.on('window-all-closed', () => {
   // se bloquea esperando a que ConPTY libere sus handles y la app sobrevive
   // como proceso fantasma (reproducible en la build empaquetada). No hay nada
   // que vaciar: los ajustes se escriben de forma sincrona en cada cambio.
-  process.exit(pendingExitCode);
+  forceExit(pendingExitCode);
 });
 
 app.on('before-quit', killAllSessions);
@@ -1468,6 +1701,11 @@ ipcMain.on('pty:input', (_e, { id, data }) => {
   if (s && s.alive) s.proc.write(data);
 });
 
+ipcMain.handle('pty:size', (_e, id) => {
+  const s = sessions.get(id);
+  return s && s.alive ? { cols: s.proc.cols, rows: s.proc.rows } : null;
+});
+
 ipcMain.on('pty:resize', (_e, { id, cols, rows }) => {
   const s = sessions.get(id);
   if (!s || !s.alive) return;
@@ -1514,11 +1752,27 @@ ipcMain.handle('sys:relaunchElevated', () => {
     setTimeout(() => {
       killAllSessions();
       stopLocalServer();
-      process.exit(0);
+      forceExit(0);
     }, 400);
     return { ok: true };
   }
-  return { ok: false, error: 'UAC cancelado o bloqueado por politica del sistema.' };
+  return { ok: false, error: 'UAC cancelado o bloqueado por política del sistema.' };
+});
+
+ipcMain.handle('sys:relaunchNormal', () => {
+  // La instancia nueva leera los ajustes al arrancar: si siguiera con
+  // autoElevate se volveria a elevar sola.
+  saveSettings({ autoElevate: false });
+  if (relaunchNormal()) {
+    // Margen para que el Explorador lance la nueva antes de cerrar esta.
+    setTimeout(() => {
+      killAllSessions();
+      stopLocalServer();
+      forceExit(0);
+    }, 1500);
+    return { ok: true };
+  }
+  return { ok: false, error: 'No se pudo pedir al Explorador que abra AdminTerm como usuario normal.' };
 });
 
 ipcMain.handle('sys:applyHotkey', () => applyGlobalHotkey());
@@ -1541,7 +1795,7 @@ async function transcribeAudio({ bytes, mimeType, filename }, notify = () => {})
 
   // Con servidor local no hace falta credencial; con uno remoto, si.
   if (!stt.apiKey && !isLocal) {
-    return { ok: false, code: 'NO_KEY', error: 'Falta la API key de transcripcion en Ajustes.' };
+    return { ok: false, code: 'NO_KEY', error: 'Falta la API key de transcripción en Ajustes.' };
   }
 
   if (isLocal) {
